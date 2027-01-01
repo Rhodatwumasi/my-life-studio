@@ -1,0 +1,10 @@
+{
+  "name": "My Life Studio",
+  "short_name": "My Life Studio",
+  "description": "A feminine luxury life planner you can make your own.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#fffaf6",
+  "theme_color": "#743348",
+  "icons": [{"src":"./icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]
+}
