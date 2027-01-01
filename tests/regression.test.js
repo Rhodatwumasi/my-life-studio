@@ -1,0 +1,170 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+class Element {
+  constructor(id = '') {
+    this.id = id;
+    this.value = '';
+    this.textContent = '';
+    this.innerHTML = '';
+    this.children = [];
+    this.attributes = {};
+    this.style = { values: {}, setProperty(name, value) { this.values[name] = value; } };
+    this.classList = {
+      add() {},
+      remove() {},
+      toggle() {},
+    };
+    this.labels = [];
+  }
+
+  append(element) { this.children.push(element); }
+  addEventListener(name, callback) { this[`on${name}`] = callback; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  focus() {}
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  select() {}
+  remove() {}
+}
+
+function createApp(savedData = {}) {
+  const elements = new Map();
+  const getElement = (selector) => {
+    const id = selector.startsWith('#') ? selector.slice(1) : selector;
+    if (!elements.has(id)) elements.set(id, new Element(id));
+    return elements.get(id);
+  };
+  const document = {
+    body: new Element('body'),
+    documentElement: new Element('html'),
+    createElement: (tag) => new Element(tag),
+    querySelector: getElement,
+    querySelectorAll: () => [],
+    execCommand: () => false,
+  };
+  elements.set('html', document.documentElement);
+  document.querySelector('meta[name="theme-color"]');
+
+  const persisted = new Map([['ritm-data', JSON.stringify({
+    name: 'Existing name',
+    avatar: '🌷',
+    theme: 'rose',
+    goals: [{ text: 'Keep my goal', date: '', progress: 35 }],
+    events: [],
+    transactions: [],
+    ...savedData,
+    settings: {
+      modules: ['planner', 'goals', 'finance', 'wellness', 'meals', 'journal', 'content', 'life'],
+      setupComplete: true,
+      ...(savedData.settings || {}),
+    },
+  })]]);
+  const localStorage = {
+    getItem: (key) => persisted.get(key) ?? null,
+    setItem: (key, value) => persisted.set(key, value),
+  };
+  const navigator = { clipboard: { writeText: async () => {} } };
+  const context = vm.createContext({
+    document,
+    localStorage,
+    navigator,
+    location: { protocol: 'file:' },
+    console: { error() {} },
+    setTimeout() {},
+    URL,
+  });
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+    vm.runInContext(script, context);
+  }
+  return { context, elements, persisted, navigator };
+}
+
+test('calendar navigates months and opens an appointment for the selected date', () => {
+  const { context, elements } = createApp();
+  vm.runInContext('calendarCursor = new Date(2026, 11, 1)', context);
+  assert.match(vm.runInContext('calendarHtml()', context), /December 2026/);
+  vm.runInContext('changeCalendarMonth(1)', context);
+  assert.match(vm.runInContext('calendarHtml()', context), /January 2027/);
+
+  vm.runInContext('pickDate("2027-01-14")', context);
+  assert.equal(elements.get('appointmentDate').value, '2027-01-14');
+  assert.equal(elements.get('appointmentDialog').open, true);
+});
+
+test('appointments can be created and edited without replacing saved goals', () => {
+  const { context, persisted } = createApp();
+  const set = (id, value) => { vm.runInContext(`document.querySelector("#${id}").value = ${JSON.stringify(value)}`, context); };
+  set('appointmentTitle', 'Dentist');
+  set('appointmentDate', '2027-02-02');
+  set('appointmentTime', '10:30');
+  set('appointmentType', 'Personal');
+  vm.runInContext('saveAppointment({ preventDefault() {} })', context);
+  set('appointmentTitle', 'Dentist follow-up');
+  vm.runInContext('openAppointmentForm(null, 0)', context);
+  set('appointmentTitle', 'Dentist follow-up');
+  set('appointmentDate', '2027-02-03');
+  vm.runInContext('saveAppointment({ preventDefault() {} })', context);
+
+  const saved = JSON.parse(persisted.get('ritm-data'));
+  assert.equal(saved.events.length, 1);
+  assert.equal(saved.events[0].title, 'Dentist follow-up');
+  assert.equal(saved.events[0].date, '2027-02-03');
+  assert.equal(saved.goals[0].text, 'Keep my goal');
+});
+
+test('financial summaries retain existing expense and debt calculation semantics', () => {
+  const { context } = createApp();
+  const result = JSON.parse(vm.runInContext(`JSON.stringify(financeSummary([
+    { type: 'Income', amount: 1000 },
+    { type: 'Expense', amount: 200 },
+    { type: 'Saving', amount: 150 },
+    { type: 'Debt payment', amount: 100 },
+  ]))`, context));
+  assert.deepEqual(result, {
+    income: 1000, expenses: 200, debtPayments: 100, savings: 150,
+    outflows: 300, remaining: 700,
+  });
+});
+
+test('clipboard feedback reflects copy success and failure', async () => {
+  const { context, navigator } = createApp();
+  assert.equal(await vm.runInContext('copyText("hello")', context), true);
+  navigator.clipboard.writeText = async () => { throw new Error('denied'); };
+  assert.equal(await vm.runInContext('copyText("hello")', context), false);
+  const statuses = vm.runInContext('document.body.children.map(item => item.textContent)', context);
+  assert.ok(statuses.includes('Copied to clipboard.'));
+  assert.ok(statuses.includes('Copy failed. Select and copy the text manually.'));
+});
+
+test('theme changes update application color tokens and preserve user settings', () => {
+  const { context, elements, persisted } = createApp({
+    settings: { vision: 'data:image/jpeg;base64,existing-board' },
+  });
+  vm.runInContext('setTheme("forest")', context);
+  assert.equal(elements.get('html').style.values['--wine'], '#31584b');
+  assert.equal(JSON.parse(persisted.get('ritm-data')).settings.vision, 'data:image/jpeg;base64,existing-board');
+  assert.equal(vm.runInContext('data.theme', context), 'forest');
+});
+
+test('active section navigation exposes its current state', () => {
+  const { context, elements } = createApp();
+  elements.get('sideNav').children = [];
+  vm.runInContext('current = "goals"; nav()', context);
+  const active = elements.get('sideNav').children.find(button => button.attributes['aria-current'] === 'page');
+  assert.ok(active);
+  assert.match(active.innerHTML, /Goals &amp; vision|Goals & vision/);
+});
+
+test('vision-board uploads reject oversized source images before decoding', async () => {
+  const { context } = createApp();
+  await assert.rejects(
+    vm.runInContext('compressVisionImage({ type: "image/png", size: 21 * 1024 * 1024 })', context),
+    /20 MB/,
+  );
+});
