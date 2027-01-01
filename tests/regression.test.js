@@ -82,6 +82,12 @@ function createApp(savedData = {}) {
   for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
     vm.runInContext(script, context);
   }
+  vm.runInContext(`data = normalizeData(JSON.parse(localStorage.getItem("ritm-data")));
+  savedSnapshot = JSON.stringify(data);
+  authController = {
+    getClient: () => ({ from: () => ({ update: () => ({ eq: async () => ({ error: null }) }) }) })
+  };
+  activeUserId = "test-user"; nav(); render()`, context);
   return { context, elements, persisted, navigator };
 }
 
@@ -142,14 +148,57 @@ test('clipboard feedback reflects copy success and failure', async () => {
   assert.ok(statuses.includes('Copy failed. Select and copy the text manually.'));
 });
 
-test('theme changes update application color tokens and preserve user settings', () => {
+test('theme changes update application color tokens and preserve user settings', async () => {
   const { context, elements, persisted } = createApp({
     settings: { vision: 'data:image/jpeg;base64,existing-board' },
   });
-  vm.runInContext('setTheme("forest")', context);
+  await vm.runInContext('setTheme("forest")', context);
   assert.equal(elements.get('html').style.values['--wine'], '#31584b');
   assert.equal(JSON.parse(persisted.get('ritm-data')).settings.vision, 'data:image/jpeg;base64,existing-board');
   assert.equal(vm.runInContext('data.theme', context), 'forest');
+});
+
+test('legacy planner data stays with the first account and other accounts get separate local storage', async () => {
+  const { context, persisted } = createApp();
+  const original = persisted.get('ritm-data');
+  const makeClient = (userId) => ({
+    from(table) {
+      assert.equal(table, 'profiles');
+      return {
+        select() {
+          return {
+            eq() {
+              return { single: async () => ({
+                data: { id: userId, display_name: null, avatar: null, theme: null },
+                error: null,
+              }) };
+            },
+          };
+        },
+        update() {
+          return { eq: async () => ({ error: null }) };
+        },
+      };
+    },
+  });
+
+  context.testClient = makeClient('first-account');
+  vm.runInContext('authController = { getClient: () => testClient }', context);
+  await vm.runInContext(`activatePlannerForUser({
+    id: 'first-account', email: 'first@example.com', user_metadata: {}
+  }, testClient)`, context);
+  assert.equal(persisted.get('ritm-data-owner'), 'first-account');
+  assert.equal(vm.runInContext('data.goals[0].text', context), 'Keep my goal');
+
+  vm.runInContext('clearPlannerForSignOut()', context);
+  context.testClient = makeClient('second-account');
+  await vm.runInContext(`activatePlannerForUser({
+    id: 'second-account', email: 'second@example.com', user_metadata: {}
+  }, testClient)`, context);
+  assert.equal(vm.runInContext('data.goals.length', context), 0);
+  vm.runInContext('data.tasks.push({text:"Private second-account task",when:"",cat:"Personal",done:false}); save()', context);
+  assert.equal(persisted.get('ritm-data'), original);
+  assert.match(persisted.get('ritm-data:second-account'), /Private second-account task/);
 });
 
 test('active section navigation exposes its current state', () => {

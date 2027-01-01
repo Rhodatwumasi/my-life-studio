@@ -35,6 +35,17 @@ input,textarea,select{width:100%;border:1px solid var(--line);border-radius:11px
 .tabs{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 16px}.tab{border:1px solid var(--line);background:var(--card);padding:8px 12px;border-radius:20px;color:var(--muted);font-size:10px}.tab.active{background:var(--wine);color:white}
 .stickers{display:grid;grid-template-columns:repeat(10,1fr);gap:6px}.sticker{border:1px solid var(--line);background:var(--surface-soft);border-radius:10px;padding:7px 2px;font-size:19px}.photo{width:100%;max-height:220px;object-fit:cover;border-radius:14px;margin-top:9px}
 .hidden{display:none!important}.notice{background:#fff4df;border:1px solid #f1dfb7;color:#765a2b;border-radius:12px;padding:11px;font-size:11px;line-height:1.6;margin:12px 0}
+.auth-screen{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at top left,#fffaf6 0,transparent 58%),linear-gradient(135deg,#f7edef,#ead6d9)}
+.auth-card{width:min(490px,100%);background:var(--card);border:1px solid var(--line);border-radius:26px;padding:clamp(23px,6vw,42px);box-shadow:0 24px 70px #5d33401c}
+.auth-brand{font:500 27px/1.1 'Playfair Display';color:var(--wine);margin-bottom:28px}.auth-brand span{display:block;color:var(--muted);font:600 9px 'DM Sans';letter-spacing:2px;text-transform:uppercase;margin-top:8px}
+.auth-card h1{font:500 clamp(29px,7vw,37px) 'Playfair Display';margin:7px 0;color:var(--wine)}.auth-card>p{color:var(--muted);font-size:13px;line-height:1.7;margin:0 0 20px}
+.auth-form label{display:block;font-size:12px;font-weight:700;margin:14px 0;color:var(--ink)}.auth-form input{margin-top:7px;min-height:46px;font-size:14px}
+.auth-form .btn{width:100%;margin-top:8px;min-height:46px;font-size:12px}.auth-links{display:flex;justify-content:center;gap:8px 18px;flex-wrap:wrap;margin-top:18px}
+.auth-links button{border:0;background:transparent;color:var(--wine);font-size:12px;text-decoration:underline;text-underline-offset:3px;padding:6px}
+.auth-message,.auth-unavailable{font-size:12px;line-height:1.65;padding:12px 14px;border-radius:12px;margin:12px 0}
+.auth-message:empty{display:none}.auth-message.success{background:#edf5ee;color:#315b3b;border:1px solid #d5e8d8}.auth-message.error,.auth-unavailable{background:#fff4df;color:#765a2b;border:1px solid #f1dfb7}
+.auth-footer{color:var(--muted);font-size:10px;text-align:center;margin-top:24px}
+@media(max-width:520px){.auth-screen{padding:14px}.auth-card{border-radius:20px}}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .bottomnav{display:none}
 .calendar-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.calendar-head strong{font:500 17px 'Playfair Display';color:var(--wine)}.calendar-nav{display:flex;gap:6px}.calendar-nav button{min-width:36px;min-height:36px;padding:6px 9px}
@@ -43,16 +54,57 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:22px;width:min(44
 .date{color:var(--ink);min-height:44px}.date:focus-visible,nav button:focus-visible,.bottomnav button:focus-visible{outline-offset:1px}
 @media(max-width:900px){.app{grid-template-columns:1fr}aside{display:none}main{padding:20px 16px calc(100px + env(safe-area-inset-bottom))}.hero{grid-column:span 12}.stat{grid-column:span 4}.half{grid-column:span 12}.third{grid-column:span 6}.bottomnav{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--surface);border-top:1px solid var(--line);padding:7px 4px calc(7px + env(safe-area-inset-bottom));justify-content:flex-start;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:thin;z-index:10}.bottomnav button{flex:0 0 auto;min-width:68px;min-height:48px;padding:4px 8px;border:0;border-radius:10px;background:none;color:var(--wine);font-size:10px;display:grid;gap:2px;justify-items:center}.bottomnav button.active{background:var(--accent-soft);font-weight:700}.bottomnav span{font-size:18px}}
 @media(max-width:520px){.stat{grid-column:span 6}.third{grid-column:span 12}.top{align-items:flex-start}.top-actions .btn{padding:8px}.form{grid-template-columns:1fr}.form .wide{grid-column:auto}.stickers{grid-template-columns:repeat(8,1fr)}}
-</style></head>
-<body><div class="app">
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./supabase-config.js"></script>
+<script src="./lib/auth.js"></script>
+</head>
+<body>
+<section id="authScreen" class="auth-screen" aria-labelledby="authTitle">
+<div class="auth-card">
+<div class="auth-brand">My Life Studio ✧<span>The life collection</span></div>
+<div class="eyebrow">A gentler way to plan</div>
+<h1 id="authTitle">Welcome back</h1>
+<p id="authDescription">Sign in to return to your personal life collection.</p>
+<div id="authUnavailable" class="auth-unavailable hidden" role="status"></div>
+<div id="authMessage" class="auth-message" role="status" aria-live="polite"></div>
+<form id="loginForm" class="auth-form">
+<label>Email address<input id="loginEmail" type="email" name="email" autocomplete="email" required></label>
+<label>Password<input id="loginPassword" type="password" name="password" autocomplete="current-password" required></label>
+<button class="btn primary" type="submit">Sign in</button>
+</form>
+<form id="signupForm" class="auth-form hidden">
+<label>Your name<input id="signupName" type="text" name="name" autocomplete="name" maxlength="80" required></label>
+<label>Email address<input id="signupEmail" type="email" name="email" autocomplete="email" required></label>
+<label>Create a password<input id="signupPassword" type="password" name="new-password" autocomplete="new-password" minlength="8" required></label>
+<button class="btn primary" type="submit">Create my account</button>
+</form>
+<form id="forgotForm" class="auth-form hidden">
+<label>Email address<input id="forgotEmail" type="email" name="email" autocomplete="email" required></label>
+<button class="btn primary" type="submit">Email me a reset link</button>
+</form>
+<form id="resetForm" class="auth-form hidden">
+<label>New password<input id="resetPassword" type="password" name="new-password" autocomplete="new-password" minlength="8" required></label>
+<label>Type your new password again<input id="resetPasswordConfirm" type="password" name="confirm-password" autocomplete="new-password" minlength="8" required></label>
+<button class="btn primary" type="submit">Save new password</button>
+</form>
+<div class="auth-links">
+<button type="button" data-auth-mode="signup">Create an account</button>
+<button type="button" data-auth-mode="forgot">Forgot password?</button>
+<button type="button" data-auth-mode="login" class="hidden">Back to sign in</button>
+</div>
+<div class="auth-footer">Your personal planner is kept private to your account.</div>
+</div>
+</section>
+<div class="app hidden" id="plannerApp">
 <aside><div class="brand">My Life<br>Studio ✧</div><div class="tag">The life collection · 2027</div>
 <div class="profile"><div class="avatar" id="sideAvatar">🌷</div><div><b id="sideName">Your name</b><small>Becoming, beautifully.</small></div></div>
 <nav id="sideNav" aria-label="Main navigation"></nav><div class="notice">A gentle reminder: progress is still progress, even when it is quiet.</div>
 </aside>
-<main><div class="top"><div><div class="eyebrow">Your personal life collection</div><h1 id="pageTitle">A beautiful new chapter</h1><p id="dateLine"></p></div><div class="top-actions"><button class="btn" id="exportBtn">↧ Backup</button><button class="btn" id="importBtn">↥ Restore</button><button class="btn primary" id="settingsBtn">⚙ Personalise</button><input id="restoreFile" type="file" accept="application/json" class="hidden"></div></div>
+<main><div class="top"><div><div class="eyebrow">Your personal life collection</div><h1 id="pageTitle">A beautiful new chapter</h1><p id="dateLine"></p></div><div class="top-actions"><button class="btn" id="exportBtn">↧ Backup</button><button class="btn" id="importBtn">↥ Restore</button><button class="btn primary" id="settingsBtn">⚙ Personalise</button><button class="btn hidden" id="logoutBtn" type="button">Sign out</button><input id="restoreFile" type="file" accept="application/json" class="hidden"></div></div>
 <div id="storageWarning" class="notice hidden" role="alert"></div><div id="view"></div>
 </main></div>
-<div class="bottomnav" id="bottomNav" role="navigation" aria-label="Application sections"></div>
+<div class="bottomnav hidden" id="bottomNav" role="navigation" aria-label="Application sections"></div>
 <dialog id="appointmentDialog" aria-labelledby="appointmentDialogTitle"><form id="appointmentForm"><h2 id="appointmentDialogTitle">Add appointment</h2><label>Appointment name<input id="appointmentTitle" required maxlength="120" autocomplete="off"></label><label>Date<input id="appointmentDate" type="date" required></label><label>Time<input id="appointmentTime" type="time"></label><label>Type<select id="appointmentType"><option>Personal</option><option>School / clinical</option><option>Church</option><option>Family</option><option>Social</option></select></label><div class="dialog-actions"><button class="btn" type="button" onclick="closeAppointmentForm()">Cancel</button><button class="btn primary" type="submit">Save appointment</button></div></form></dialog>
 <script>
 const sections=[
@@ -60,7 +112,7 @@ const sections=[
 ];
 const stickers=['🌷','🎀','🦢','🕯️','💌','✨','🤍','🩰','🪞','💐','🦋','🌸','🍓','🍒','🧸','☁️','🌙','⭐','💫','🪷','📚','✍️','🖊️','📌','📎','🗓️','📅','⏰','☑️','❗','💡','🎯','🏆','🎓','🩺','💻','📖','🙏','✝️','🕊️','💗','💖','💞','💎','👑','👜','👗','👠','💄','🧴','🧖🏽‍♀️','💅','🛍️','🎁','💳','💰','🏦','📈','🧾','🥑','🍇','🍉','🍍','🥗','🥣','🍲','🍛','🥤','💧','🏋️‍♀️','🧘🏽‍♀️','🚶🏽‍♀️','🧘','🌿','🌱','🌳','🏡','🧹','🧺','🛏️','🧳','✈️','🌍','📍','🎧','🎬','📸','🎤','🎨','🎉','🎂','❤️','🫶','🌈','☀️','🌻','📝','🔖','📦','💬'];
 const defaults={name:'Your name',avatar:'🌷',tasks:[],events:[],goals:[],prayers:[],bible:[],journal:[],posts:[],transactions:[],water:0,waterDate:'',meals:[],theme:'rose',customGreeting:'',weight:'',habits:[],shopping:[],wishlist:[],books:[],notes:[],settings:{modules:['planner','goals','finance','wellness','meals','journal','content','life'],setupComplete:false}};
-const STORAGE_KEY='ritm-data',WELLNESS_HABITS=['Morning movement','Evening movement','Stretching','Walk'];
+const STORAGE_KEY='ritm-data',STORAGE_OWNER_KEY='ritm-data-owner',WELLNESS_HABITS=['Morning movement','Evening movement','Stretching','Walk'];
 const arrayFields=['tasks','events','goals','prayers','bible','journal','posts','transactions','meals','habits','shopping','wishlist','books','notes'];
 const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const entryFields={
@@ -126,17 +178,16 @@ function normalizeData(saved){
 }
 function localDateKey(date=new Date()){return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`}
 function localDateISO(date=new Date()){return localDateKey(date)}
-let storageReadError=false,data;
-try{const stored=localStorage.getItem(STORAGE_KEY);data=stored===null?normalizeData(defaults):normalizeData(JSON.parse(stored))}
-catch(error){storageReadError=true;console.error('Could not read saved planner data.',error);data=normalizeData(defaults);data.settings.setupComplete=true}
+let storageReadError=false,data=normalizeData(defaults),activeUserId=null,activeDataStorageKey=STORAGE_KEY,authController=null,authProfile=null;
 let savedSnapshot=JSON.stringify(data);
 let current='home';
 let calendarCursor=new Date(new Date().getFullYear(),new Date().getMonth(),1),appointmentEditingIndex=-1;
 const $=s=>document.querySelector(s);
 function save(){
  const rollback=()=>{data=JSON.parse(savedSnapshot)};
+ if(!activeUserId){toast('Sign in before saving planner changes.');return false}
  if(storageReadError){rollback();toast('Saved data could not be read. Restore a valid backup before saving.');return false}
- try{const serialized=JSON.stringify(data);localStorage.setItem(STORAGE_KEY,serialized);savedSnapshot=serialized;return true}
+ try{const serialized=JSON.stringify(data);localStorage.setItem(activeDataStorageKey,serialized);savedSnapshot=serialized;return true}
  catch(error){rollback();console.error('Could not save planner data.',error);toast('Unable to save. Your last saved data was kept; please free browser storage and try again.');return false}
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -191,7 +242,7 @@ function content(){return `${title('Content studio','Ideas, scripts and captions
 ${card('Prompt companion','Use this prompt with ChatGPT when you want a creative assist.',`<div class="quote">“Help me turn this idea into an engaging, accurate and relatable Ghanaian health-education video. Give me a strong hook, a simple explanation, a short script and a caption. Avoid making unsupported medical claims.”</div><button class="btn soft" onclick="copyText('Help me turn this idea into an engaging, accurate and relatable Ghanaian health-education video. Give me a strong hook, a simple explanation, a short script and a caption. Avoid making unsupported medical claims.')">Copy prompt</button><p class="muted">No automatic ChatGPT API connection is configured.</p>`,'half')}</div>`}
 function life(){return `${title('Life & little things','The beautiful details that make up a whole life.') }<div class="grid">${card('Little life list','Shopping, wardrobe, books, home, travel and bucket-list notes.',`<div class="form"><input id="lifeItem" placeholder="Add a book, wish, outfit, trip or task"><select id="lifeType"><option>Bucket list</option><option>Shopping wishlist</option><option>Reading list</option><option>Wardrobe / outfit</option><option>Home</option><option>Travel</option><option>Family</option><option>Social</option></select><button class="btn primary wide" onclick="addLife()">Save to my list</button></div><div class="list">${data.shopping.map((x,i)=>`<div class="item"><div class="grow">${esc(x.text)}<small>${esc(x.type)}</small></div><button type="button" aria-label="Delete personal list item" onclick="del('shopping',${i})">×</button></div>`).join('')||'<p class="muted">Your little lists will live here.</p>'}</div>`,'half')}
 ${card('My personal notes','A catch-all for the details you do not want to forget.',`<textarea id="lifeNote" placeholder="Family plans, friendships, returns, subscriptions, cleaning routines…">${esc(data.settings.lifeNote||'')}</textarea><button class="btn primary" onclick="saveLifeNote()">Save note</button>`,'half')}</div>`}
-function settings(){const avatars=['🌷','🦢','🎀','🦋','👑','🌸','🐈','🐰'];if(data.avatar&&!avatars.includes(data.avatar))avatars.unshift(data.avatar);return `${title('Personalise your planner','Make this space feel like yours.') }<div class="grid">${card('Your details','A little personal touch.',`<div class="form"><input id="setName" value="${esc(data.name)}" placeholder="Display name"><select id="setAvatar">${avatars.map(avatar=>`<option value="${esc(avatar)}" ${avatar===data.avatar?'selected':''}>${esc(avatar)}</option>`).join('')}</select><button class="btn primary wide" onclick="savePersonalDetails()">Save details</button></div>`,'half')}
+function settings(){const avatars=['🌷','🦢','🎀','🦋','👑','🌸','🐈','🐰'];if(data.avatar&&!avatars.includes(data.avatar))avatars.unshift(data.avatar);return `${title('Personalise your planner','Make this space feel like yours.') }<div class="grid">${card('Your account',`Signed in as ${esc(authProfile?.email||'')}. Your profile is private to your account.`,`<div class="form"><input id="setName" value="${esc(data.name)}" placeholder="Display name"><select id="setAvatar">${avatars.map(avatar=>`<option value="${esc(avatar)}" ${avatar===data.avatar?'selected':''}>${esc(avatar)}</option>`).join('')}</select><button class="btn primary wide" onclick="savePersonalDetails()">Save profile</button></div>`,'half')}
 ${card('Choose your palette','Switch the mood of your planner.',`<div class="tabs"><button type="button" class="tab ${data.theme==='rose'?'active':''}" aria-pressed="${data.theme==='rose'}" onclick="setTheme('rose')">Rose luxury</button><button type="button" class="tab ${data.theme==='burgundy'?'active':''}" aria-pressed="${data.theme==='burgundy'}" onclick="setTheme('burgundy')">Burgundy</button><button type="button" class="tab ${data.theme==='forest'?'active':''}" aria-pressed="${data.theme==='forest'}" onclick="setTheme('forest')">Forest</button><button type="button" class="tab ${data.theme==='cream'?'active':''}" aria-pressed="${data.theme==='cream'}" onclick="setTheme('cream')">Cream</button><button type="button" class="tab ${data.theme==='pink'?'active':''}" aria-pressed="${data.theme==='pink'}" onclick="setTheme('pink')">Powder pink</button></div><p class="muted">More patterns, photo backgrounds and font choices can be added in a later design pass.</p>`,'half')}
 ${card('Choose your spaces','Turn the sections you want on or off. Faith features are optional.',`${[['planner','Life planning'],['goals','Goals & vision'],['finance','Money management'],['wellness','Health & movement'],['faith','Christian faith journal'],['meals','Meals & groceries'],['journal','Journaling & stickers'],['content','Content creation'],['life','Personal life lists']].map(([id,label])=>`<label class="item"><input class="check" type="checkbox" ${((data.settings.modules||[]).includes(id))?'checked':''} onchange="toggleModule('${id}',this.checked)"><span class="grow">${label}</span></label>`).join('')}<p class="muted">Your choices only affect your own planner on this device.</p>`,'half')}
 ${card('Privacy, backup & installation','Understand where your information lives.',`<div class="notice"><b>Current build:</b> information is saved in this browser on this device using local storage. It is not an individual cloud account, encrypted cloud vault or automatic cloud backup. Anyone with access to this browser profile may be able to access it. Avoid storing highly sensitive information.</div><p class="muted">Use Backup regularly to download a JSON copy. Restore imports that copy into this browser.</p><button class="btn" onclick="exportData()">Download backup</button><p class="muted" style="margin-top:12px">Install: open the hosted site in Safari/Chrome, use Share or browser menu, then choose “Add to Home Screen” when available. PWA installation needs hosting over HTTPS.</p>`,'full')}</div>`}
@@ -229,8 +280,8 @@ function saveHealthNote(){data.settings.healthNote=$('#healthNote').value;if(sav
 function saveWeight(){data.weight=$('#weightVal').value;if(save())toast('Check-in saved');else render()}
 function saveSermon(){data.settings.sermon=$('#sermon').value;if(save())toast('Sermon notes saved');else render()}
 function saveLifeNote(){data.settings.lifeNote=$('#lifeNote').value;if(save())toast('Note saved');else render()}
-function savePersonalDetails(){data.name=$('#setName').value;data.avatar=$('#setAvatar').value;if(save()){render();toast('Personal details saved')}}
-function setTheme(t){data.theme=t;if(save()){applyTheme();render();toast('Palette updated')}}
+async function savePersonalDetails(){const name=$('#setName').value.trim(),avatar=$('#setAvatar').value;if(!name){toast('Please enter a display name.');return}try{await updateAccountProfile({display_name:name,avatar})}catch(error){console.error('Could not update account profile.',error);toast('Your profile could not be updated. Please try again.');return}data.name=name;data.avatar=avatar;if(save()){render();toast('Profile saved to your account')}}
+async function setTheme(t){try{await updateAccountProfile({theme:t})}catch(error){console.error('Could not update account theme.',error);toast('Your account profile could not be updated. Please try again.');return}data.theme=t;if(save()){applyTheme();render();toast('Palette updated')}}
 function applyTheme(){let themes={rose:['#743348','#9a596b','#f7edef','#ead6d9','#fffaf7','#fff8f6','#f1e2e5'],burgundy:['#552033','#854055','#f5e8eb','#e6cdd4','#fff8f6','#fff4f4','#f0dfe4'],forest:['#31584b','#5c8271','#e8f0eb','#d5e2d9','#f8fbf8','#f2f8f3','#e1ece4'],cream:['#79634c','#a58a6c','#f5efe4','#e9dfcf','#fffcf6','#faf5eb','#eee5d7'],pink:['#a65372','#c27c98','#fff0f5','#f2d9e3','#fff9fb','#fff4f7','#f7e3eb']};let x=themes[data.theme]||themes.rose;['--wine','--wine2','--blush','--rose','--surface','--surface-soft','--accent-soft'].forEach((key,i)=>document.documentElement.style.setProperty(key,x[i]));document.querySelector('meta[name="theme-color"]').content=x[0]}
 function paper(p){let el=$('#paperSample');let b={lined:'repeating-linear-gradient(transparent,transparent 23px,var(--line) 24px)',dotted:'radial-gradient(var(--wine2) 1px,transparent 1px)',plain:'none',grid:'linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px)'};el.style.background=b[p];el.style.backgroundSize=p==='dotted'?'12px 12px':p==='grid'?'18px 18px':'auto'}
 function copySticker(s){copyText(s)}
@@ -274,7 +325,7 @@ function restoreBackupText(text){
   console.error('Could not render planner backup.',error);toast('Backup not imported because its contents could not be displayed. Your existing data is unchanged.');return false
  }
  let serialized;
- try{serialized=JSON.stringify(data);localStorage.setItem(STORAGE_KEY,serialized)}
+ try{serialized=JSON.stringify(data);localStorage.setItem(activeDataStorageKey,serialized)}
  catch(error){
   data=previousData;current=previousCurrent;storageReadError=previousReadError;nav();render();
   console.error('Could not save restored planner backup.',error);toast('Backup was validated but could not be saved. Your existing saved data is unchanged.');return false
@@ -283,14 +334,56 @@ function restoreBackupText(text){
 }
 $('#exportBtn').onclick=exportData;$('#importBtn').onclick=()=>$('#restoreFile').click();$('#restoreFile').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{restoreBackupText(await f.text())}catch(error){console.error('Could not read planner backup file.',error);toast('Could not read the selected backup file. Your existing data is unchanged.')}finally{e.target.value=''}}
 $('#settingsBtn').onclick=()=>go('settings');$('#appointmentForm').addEventListener('submit',saveAppointment);
-nav();render();
+async function updateAccountProfile(changes){
+ if(!activeUserId||!authController?.getClient())throw new Error('Sign in before updating your profile.');
+ const {error}=await authController.getClient().from('profiles').update(changes).eq('id',activeUserId);
+ if(error)throw error;
+ authProfile={...authProfile,...changes};
+}
+async function activatePlannerForUser(user,client){
+ const {data:profile,error}=await client.from('profiles').select('id,display_name,avatar,theme').eq('id',user.id).single();
+ if(error)throw new Error('Your account profile could not be loaded. Please try again.');
+ authProfile={...profile,email:user.email};
+ const owner=localStorage.getItem(STORAGE_OWNER_KEY);
+ activeDataStorageKey=owner===null||owner===user.id?STORAGE_KEY:`${STORAGE_KEY}:${user.id}`;
+ if(owner===null)localStorage.setItem(STORAGE_OWNER_KEY,user.id);
+ const stored=localStorage.getItem(activeDataStorageKey);
+ storageReadError=false;
+ try{data=stored===null?normalizeData(defaults):normalizeData(JSON.parse(stored))}
+ catch(error){storageReadError=true;console.error('Could not read this account planner data.',error);throw new Error('Your saved planner could not be read. Your original data has been left unchanged.')}
+ activeUserId=user.id;
+ const profileChanges={};
+ if(!profile.display_name){const name=user.user_metadata?.display_name||(data.name!=='Your name'?data.name:'');if(name)profileChanges.display_name=name}
+ if(!profile.avatar&&data.avatar)profileChanges.avatar=data.avatar;
+ if(!profile.theme&&data.theme)profileChanges.theme=data.theme;
+ if(Object.keys(profileChanges).length)await updateAccountProfile(profileChanges);
+ data.name=authProfile.display_name||data.name;
+ data.avatar=authProfile.avatar||data.avatar;
+ data.theme=authProfile.theme||data.theme;
+ current='home';nav();render();
+ if(!data.settings.setupComplete){$('#welcomeName').value=data.name==='Your name'?'':data.name;$('#welcomeSetup').classList.remove('hidden');$('#welcomeName').focus()}
+}
+function clearPlannerForSignOut(){
+ activeUserId=null;authProfile=null;data=normalizeData(defaults);savedSnapshot=JSON.stringify(data);storageReadError=false;
+ $('#view').textContent='';$('#sideNav').innerHTML='';$('#bottomNav').innerHTML='';$('#welcomeSetup').classList.add('hidden');
+}
+if(globalThis.MyLifeAuth){
+ authController=globalThis.MyLifeAuth.createAuthController({
+  supabaseLibrary:globalThis.supabase,
+  config:{url:globalThis.MLS_SUPABASE_URL,publishableKey:globalThis.MLS_SUPABASE_PUBLISHABLE_KEY},
+  document,location,
+  onSignedIn:activatePlannerForUser,
+  onSignedOut:clearPlannerForSignOut,
+  onError:text=>toast(text)
+ });
+ authController.initialize();
+}
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(error=>console.error('Service worker registration failed.',error));
 </script>
 <div id="welcomeSetup" class="setupback hidden" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle"><section class="setupbox"><div class="eyebrow">Welcome to My Life Studio</div><h2 id="welcomeTitle">Make this space yours ✧</h2><p class="muted">Every person gets their own name, theme and chosen sections. You can change everything later.</p><label>Your display name<input id="welcomeName" placeholder="What should we call you?"></label><label>Choose a greeting<select id="welcomeGreeting"><option value="wonderful lady">Wonderful lady</option><option value="friend">Friend</option><option value="beautiful soul">Beautiful soul</option><option value="boss">Boss</option><option value="">Just my name</option></select></label><label>Choose your starting look<select id="welcomeTheme"><option value="rose">Rose luxury</option><option value="burgundy">Burgundy elegance</option><option value="forest">Soft forest</option><option value="cream">Warm cream</option><option value="pink">Powder pink</option></select></label><p class="setup-label">Which spaces would you like?</p><div class="setupchoices"><label class="item"><input class="check welcome-module" type="checkbox" value="planner" checked><span class="grow">Life planning</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="goals" checked><span class="grow">Goals & vision</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="finance" checked><span class="grow">Money management</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="wellness" checked><span class="grow">Health & movement</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="faith" ><span class="grow">Christian faith journal</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="meals" checked><span class="grow">Meals & groceries</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="journal" checked><span class="grow">Journaling & stickers</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="content" checked><span class="grow">Content creation</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="life" checked><span class="grow">Personal life lists</span></label></div><button class="btn primary setupsave" onclick="finishSetup()">Create my planner ✨</button><small class="muted">You can update these choices any time in Personalise.</small></section></div>
 <style>.setupback{position:fixed;inset:0;background:#21151bcc;z-index:100;display:grid;place-items:center;padding:14px;overflow:auto}.setupbox{background:var(--surface);width:min(570px,100%);max-height:95vh;overflow:auto;border-radius:24px;padding:25px;box-shadow:0 25px 90px #0004}.setupbox h2{font:500 30px 'Playfair Display';color:var(--wine);margin:8px 0}.setupbox>label{display:block;font-size:11px;font-weight:700;margin:13px 0;color:var(--ink)}.setupbox input,.setupbox select{margin-top:6px}.setup-label{font-size:11px;font-weight:700;margin:18px 0 8px}.setupchoices{display:grid;grid-template-columns:1fr 1fr;gap:7px}.setupsave{width:100%;margin:18px 0 9px;padding:14px}@media(max-width:480px){.setupbox{padding:19px}.setupchoices{grid-template-columns:1fr}}</style>
 <script>
 function toggleModule(id,on){data.settings.modules=data.settings.modules||[];data.settings.modules=data.settings.modules.filter(x=>x!==id);if(on)data.settings.modules.push(id);if(current===id&&!on)current='home';save();nav();render()}
-function finishSetup(){let n=$('#welcomeName').value.trim();if(!n){alert('Please enter a display name first.');return}data.name=n;data.theme=$('#welcomeTheme').value;data.settings.addressAs=$('#welcomeGreeting').value;data.settings.modules=[...document.querySelectorAll('.welcome-module:checked')].map(x=>x.value);data.settings.setupComplete=true;if(!save())return;$('#welcomeSetup').classList.add('hidden');nav();render();}
-if(!data.settings.setupComplete){$('#welcomeName').value=data.name==='Your name'?'':data.name;$('#welcomeSetup').classList.remove('hidden');$('#welcomeName').focus()}
+async function finishSetup(){let n=$('#welcomeName').value.trim();if(!n){alert('Please enter a display name first.');return}try{await updateAccountProfile({display_name:n,theme:$('#welcomeTheme').value})}catch(error){console.error('Could not save account setup profile.',error);toast('Your account profile could not be saved. Please try again.');return}data.name=n;data.theme=$('#welcomeTheme').value;data.settings.addressAs=$('#welcomeGreeting').value;data.settings.modules=[...document.querySelectorAll('.welcome-module:checked')].map(x=>x.value);data.settings.setupComplete=true;if(!save())return;$('#welcomeSetup').classList.add('hidden');nav();render();}
 </script>
 </body></html>
