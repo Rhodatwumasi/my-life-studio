@@ -32,9 +32,9 @@ The database import function:
 3. Writes the profile, each list item, and the original source snapshot in one database transaction.
 4. Is safe to retry with the same migration ID and same source. Reusing the ID with different data is rejected.
 5. Keeps the original browser data unchanged. The local migration helper also refuses to report success unless the cloud handler returns the same migration ID and item count.
-6. Keeps the cloud snapshot private until the user confirms it. Confirmation removes that extra snapshot only; it does not delete or overwrite localStorage.
+6. Keeps the cloud snapshot private until the imported records complete a successful sync. The app then confirms the migration automatically, removing only the extra cloud snapshot; the original localStorage data is retained.
 
-The current vision-board image is a compressed data URL inside `settings.vision`. During migration, upload that image to the private `vision-boards` bucket under a path beginning with the signed-in user's ID, then pass that path to the import function. The transaction verifies the file exists in the private bucket before replacing the data URL in cloud profile preferences with a file path. The exact original JSON remains in the private migration snapshot until confirmation.
+The current vision-board image is a compressed data URL inside `settings.vision`. During migration, upload that image to the private `vision-boards` bucket under a path beginning with the signed-in user's ID, then pass that path to the import function. The transaction verifies the file exists in the private bucket before replacing the data URL in cloud profile preferences with a file path. If initial sync fails or has conflicts, the exact original JSON remains in the private migration snapshot until a later successful sync.
 
 The importer intentionally does not merge into a non-empty cloud planner. If a person has different local planners on several devices, those copies must be reviewed and reconciled before a later explicit merge workflow; silently picking one could lose data.
 
@@ -45,6 +45,7 @@ The importer intentionally does not merge into a non-empty cloud planner. If a p
 - Migration snapshots are readable only by their owner. Direct client inserts and updates are not granted; the import and confirmation functions verify the signed-in owner.
 - The image bucket is explicitly private. Storage policies require the first path segment to equal the signed-in user's ID for reads, uploads, edits, and deletes.
 - Privileged migration functions use a fixed SQL search path, check `auth.uid()`, and are executable only by authenticated users.
+- Planner deletions use owner-scoped tombstone rows with cleared payloads so offline deletes propagate without retaining the deleted content. The AI context query excludes tombstoned rows.
 - No service-role key or database credential belongs in the browser.
 
 At this stage, planner list items are stored as separate records with a collection name and their original JSON payload. This retains current feature data while providing record-level ownership and synchronization. A future feature that needs typed server-side querying (for example, calendar reminders) can add typed columns or tables in a later migration.

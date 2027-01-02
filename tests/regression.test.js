@@ -76,6 +76,7 @@ function createApp(savedData = {}) {
     location: { protocol: 'file:' },
     console: { error() {} },
     setTimeout() {},
+    clearTimeout() {},
     URL,
   });
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -105,6 +106,7 @@ test('calendar navigates months and opens an appointment for the selected date',
 
 test('appointments can be created and edited without replacing saved goals', () => {
   const { context, persisted } = createApp();
+  context.crypto = { randomUUID: () => 'appointment-record-id' };
   const set = (id, value) => { vm.runInContext(`document.querySelector("#${id}").value = ${JSON.stringify(value)}`, context); };
   set('appointmentTitle', 'Dentist');
   set('appointmentDate', '2027-02-02');
@@ -119,9 +121,73 @@ test('appointments can be created and edited without replacing saved goals', () 
 
   const saved = JSON.parse(persisted.get('ritm-data'));
   assert.equal(saved.events.length, 1);
+  assert.equal(saved.events[0]._cloudKey, 'events:appointment-record-id');
   assert.equal(saved.events[0].title, 'Dentist follow-up');
   assert.equal(saved.events[0].date, '2027-02-03');
   assert.equal(saved.goals[0].text, 'Keep my goal');
+});
+
+test('new signed-in records receive unique cloud keys independent of array position', () => {
+  const { context } = createApp();
+  let nextId = 0;
+  context.crypto = { randomUUID: () => `record-${++nextId}` };
+  const keys = JSON.parse(vm.runInContext(`JSON.stringify([
+    newCloudRecord('tasks', { text: 'First' })._cloudKey,
+    newCloudRecord('tasks', { text: 'Second' })._cloudKey,
+  ])`, context));
+
+  assert.deepEqual(keys, ['tasks:record-1', 'tasks:record-2']);
+});
+
+test('deleting a cloud-backed record stores its tombstone before local removal', () => {
+  const { context, persisted } = createApp({
+    tasks: [{ _cloudKey: 'tasks:stable-id', text: 'Remove this entry', when: '', cat: 'Personal', done: false }],
+  });
+  context.MyLifeCloudSync = {
+    recordKey: (collection, index, item) => item._cloudKey || `${collection}:${index}`,
+  };
+  vm.runInContext('del("tasks", 0)', context);
+
+  const saved = JSON.parse(persisted.get('ritm-data'));
+  assert.deepEqual(saved.tasks, []);
+  assert.deepEqual(saved.settings.cloudDeletedKeys, [{
+    collection: 'tasks',
+    key: 'tasks:stable-id',
+  }]);
+});
+
+test('sync conflict controls apply either the device or cloud copy', async () => {
+  const cloudSync = require('../lib/cloud-sync.js');
+  const cloudChoice = createApp({
+    tasks: [{ _cloudKey: 'tasks:stable-id', text: 'Device version', when: '', cat: 'Personal', done: false }],
+  });
+  cloudChoice.context.MyLifeCloudSync = cloudSync;
+  cloudChoice.context.activeUserId = null;
+  vm.runInContext(`data.settings.syncConflicts = [{
+    collection: 'tasks',
+    key: 'tasks:stable-id',
+    local: { _cloudKey: 'tasks:stable-id', text: 'Device version', when: '', cat: 'Personal', done: false },
+    cloud: { _cloudKey: 'tasks:stable-id', text: 'Cloud version', when: '', cat: 'Personal', done: false },
+  }]`, cloudChoice.context);
+  await vm.runInContext('resolveSyncConflict(0, "cloud")', cloudChoice.context);
+  assert.equal(vm.runInContext('data.tasks[0].text', cloudChoice.context), 'Cloud version');
+  assert.deepEqual(JSON.parse(cloudChoice.persisted.get('ritm-data')).settings.syncConflicts, []);
+
+  const localChoice = createApp({
+    tasks: [{ _cloudKey: 'tasks:stable-id', text: 'Device version', when: '', cat: 'Personal', done: false }],
+  });
+  localChoice.context.activeUserId = null;
+  vm.runInContext(`data.settings.syncConflicts = [{
+    collection: 'tasks',
+    key: 'tasks:stable-id',
+    local: { _cloudKey: 'tasks:stable-id', text: 'Device version', when: '', cat: 'Personal', done: false },
+    cloud: { _cloudKey: 'tasks:stable-id', text: 'Cloud version', when: '', cat: 'Personal', done: false },
+  }]`, localChoice.context);
+  await vm.runInContext('resolveSyncConflict(0, "local")', localChoice.context);
+  assert.deepEqual(JSON.parse(localChoice.persisted.get('ritm-data')).settings.cloudPreferLocal, [{
+    collection: 'tasks',
+    key: 'tasks:stable-id',
+  }]);
 });
 
 test('financial summaries retain existing expense and debt calculation semantics', () => {
@@ -199,6 +265,101 @@ test('legacy planner data stays with the first account and other accounts get se
   vm.runInContext('data.tasks.push({text:"Private second-account task",when:"",cat:"Personal",done:false}); save()', context);
   assert.equal(persisted.get('ritm-data'), original);
   assert.match(persisted.get('ritm-data:second-account'), /Private second-account task/);
+});
+
+test('legacy migration is confirmed only after the imported snapshot exists', async () => {
+  const { context, persisted } = createApp();
+  const migrationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  persisted.set(`ritm-supabase-migration-v1:test-user`, migrationId);
+  persisted.set('ritm-data', JSON.stringify({ tasks: [{ text: 'Keep local source' }] }));
+  context.MyLifeCloudSync = {
+    migrateLegacyData: async ({ migrationId: receivedId, sourceData }) => {
+      assert.equal(receivedId, migrationId);
+      assert.equal(sourceData.tasks[0].text, 'Keep local source');
+    },
+  };
+  context.migrationClient = {
+    from(table) {
+      if (table === 'legacy_migrations') {
+        return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) };
+      }
+      return { select: () => ({ eq: () => ({ limit: async () => ({ data: [], error: null }) }) }) };
+    },
+  };
+
+  const imported = await vm.runInContext(
+    'migrateLegacySourceIfNeeded({ id: "test-user" }, migrationClient)',
+    context,
+  );
+  assert.equal(imported, true);
+  assert.match(persisted.get('ritm-data'), /Keep local source/);
+});
+
+test('private migration snapshot confirmation runs only after a successful sync', async () => {
+  const { context, persisted } = createApp();
+  const migrationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  persisted.set(`ritm-supabase-migration-v1:test-user`, migrationId);
+  const calls = [];
+  context.confirmationClient = {
+    rpc: async (...args) => {
+      calls.push(args);
+      return { data: true, error: null };
+    },
+  };
+
+  assert.equal(await vm.runInContext(
+    'confirmLegacyMigrationAfterSync(confirmationClient, "test-user", true, { state: "offline" })',
+    context,
+  ), false);
+  assert.equal(await vm.runInContext(
+    'confirmLegacyMigrationAfterSync(confirmationClient, "test-user", true, { state: "conflicts" })',
+    context,
+  ), false);
+  assert.equal(calls.length, 0);
+
+  assert.equal(await vm.runInContext(
+    'confirmLegacyMigrationAfterSync(confirmationClient, "test-user", true, { state: "synced" })',
+    context,
+  ), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [[
+    'confirm_legacy_planner_migration',
+    { p_migration_id: migrationId },
+  ]]);
+});
+
+test('a later successful cloud sync confirms a pending migration snapshot', async () => {
+  const { context, persisted } = createApp();
+  const migrationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  persisted.set('ritm-supabase-migration-v1:test-user', migrationId);
+  const calls = [];
+  const syncStates = ['offline', 'synced'];
+  context.testClient = {
+    rpc: async (...args) => {
+      calls.push(args);
+      return { data: true, error: null };
+    },
+  };
+  context.MyLifeCloudSync = {
+    runSync: async ({ localData }) => ({
+      state: syncStates.shift(),
+      data: localData,
+      conflicts: [],
+    }),
+  };
+  vm.runInContext(
+    'activeUserId = "test-user"; authController = { getClient: () => testClient }; pendingLegacyMigrationUserId = "test-user"',
+    context,
+  );
+
+  await vm.runInContext('runCloudSync()', context);
+  assert.equal(calls.length, 0);
+  await vm.runInContext('runCloudSync()', context);
+
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [[
+    'confirm_legacy_planner_migration',
+    { p_migration_id: migrationId },
+  ]]);
+  assert.equal(vm.runInContext('pendingLegacyMigrationUserId', context), null);
 });
 
 test('finance, wellness, faith, journal and planner sections keep their existing controls', () => {

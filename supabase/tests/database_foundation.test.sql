@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(30);
+select plan(32);
 
 select extensions.has_table('public', 'profiles');
 select extensions.has_table('public', 'planner_records');
@@ -73,6 +73,40 @@ select extensions.is(
   (select count(*)::integer from public.planner_records),
   1,
   'A user can see only their own planner records'
+);
+insert into public.planner_records (user_id, collection, position, payload, legacy_key)
+values (
+  '11111111-1111-4111-8111-111111111111',
+  'tasks',
+  0,
+  '{"_cloudKey":"tasks:deleted","text":"private task"}',
+  'sync:tasks:tasks:deleted'
+);
+update public.planner_records
+  set payload = '{"_cloudKey":"tasks:deleted"}',
+      is_deleted = true
+  where legacy_key = 'sync:tasks:tasks:deleted';
+insert into public.planner_records (user_id, collection, position, payload, legacy_key, is_deleted)
+values (
+  '11111111-1111-4111-8111-111111111111',
+  'tasks',
+  0,
+  '{"_cloudKey":"tasks:deleted","text":"stale private task"}',
+  'sync:tasks:tasks:deleted',
+  false
+)
+on conflict (user_id, legacy_key) do update
+  set payload = excluded.payload,
+      is_deleted = excluded.is_deleted;
+select extensions.is(
+  (select is_deleted from public.planner_records where legacy_key = 'sync:tasks:tasks:deleted'),
+  true,
+  'A stale upsert cannot resurrect a tombstoned record'
+);
+select extensions.is(
+  (select payload from public.planner_records where legacy_key = 'sync:tasks:tasks:deleted'),
+  '{"_cloudKey":"tasks:deleted"}'::jsonb,
+  'A stale upsert cannot restore payload data into a tombstone'
 );
 select extensions.is(
   (select count(*)::integer from storage.objects where bucket_id = 'vision-boards'),

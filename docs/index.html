@@ -184,7 +184,7 @@ let storageReadError=false,data=normalizeData(defaults),activeUserId=null,active
 let savedSnapshot=JSON.stringify(data);
 let current='home';
 let calendarCursor=new Date(new Date().getFullYear(),new Date().getMonth(),1),appointmentEditingIndex=-1;
-let cloudSyncTimer=null,cloudSyncInFlight=false;
+let cloudSyncTimer=null,cloudSyncInFlight=false,pendingLegacyMigrationUserId=null;
 const $=s=>document.querySelector(s);
 function save(){
  const rollback=()=>{data=JSON.parse(savedSnapshot)};
@@ -324,22 +324,25 @@ const suggestions=['Help me plan tomorrow','Break down my next assignment','Revi
 return `${title('AI Companion','A premium personal assistant for plans, reflection and everyday decisions.') }<div class="card companion-layout"><aside class="conversation-sidebar"><button class="btn primary" style="width:100%" onclick="newAIConversation()">＋ New conversation</button><div class="conversation-list" style="margin-top:10px">${aiConversations.map(c=>`<button type="button" class="conversation-item ${c.id===activeConversationId?'active':''}" onclick="setAIConversation('${esc(c.id)}')">${esc(c.title)}</button>`).join('')}</div></aside><section class="chat-panel"><div><div class="suggestions">${suggestions.map(p=>`<button type="button" class="suggestion" onclick="useAIProposal(${JSON.stringify(p).replace(/"/g,'&quot;')})">${esc(p)}</button>`).join('')}</div><div class="chat-options">${AI_CONSENT_CATEGORIES.map(([key,label])=>`<label class="scope-chip ${consent[key]!==true?'muted':''}"><input class="check scope-${key}" type="checkbox" ${consent[key]===true?'checked':''} ${consent[key]!==true?'disabled':''}>${esc(label)}</label>`).join('')}</div></div><div class="chat-messages" id="chatMessages">${conversation?.messages.map(m=>`<div class="chat-message ${m.role==='user'?'user':'assistant'}">${esc(m.content)}${m.suggestion?'<small>Suggestion — no planner action was taken.</small>':''}${m.error?'<small>Provider or configuration error.</small>':''}</div>`).join('')||'<p class="muted">Start with a question or choose a suggested prompt. Your selected planner categories are only shared after saved consent and confirmation.</p>'}${aiTyping?'<div class="chat-message assistant typing" aria-label="AI Companion is typing"><i></i><i></i><i></i></div>':''}</div><div class="chat-compose"><label class="item"><input id="confirmProviderProcessing" class="check" type="checkbox"><span class="grow">Allow this message and my checked categories to be processed by the configured AI provider</span></label><textarea id="companionMessage" placeholder="Ask about your plans, routines or next steps…"></textarea><div class="row" style="margin-top:8px"><button class="btn" type="button" onclick="deleteAIConversation()">Clear conversation</button><button class="btn primary" type="button" onclick="sendAIMessage()">Send</button></div></div></section></div>`;
 }
 function aiPrivacySettings(){const consent=authProfile?.preferences?.aiCompanionConsent||{};return card('AI Companion privacy','Choose which categories the assistant may receive.',`<p class="notice">Nothing is sent to an AI provider until you enable a category and confirm each message. The companion never changes planner data automatically; every response is marked as a suggestion only.</p>${AI_CONSENT_CATEGORIES.map(([key,label])=>`<label class="item"><input class="check" type="checkbox" ${consent[key]===true?'checked':''} onchange="setAiConsent('${key}',this.checked)"><span class="grow">${label}</span></label>`).join('')}<p class="muted">Every category starts off. The configured provider will be contacted only by the secure server-side function.</p>`,'full')}
-function settings(){const avatars=['🌷','🦢','🎀','🦋','👑','🌸','🐈','🐰'];if(data.avatar&&!avatars.includes(data.avatar))avatars.unshift(data.avatar);return `${title('Personalise your planner','Make this space feel like yours.') }<div class="grid">${card('Your account',`Signed in as ${esc(authProfile?.email||'')}. Your profile is private to your account.`,`<div class="form"><input id="setName" value="${esc(data.name)}" placeholder="Display name"><select id="setAvatar">${avatars.map(avatar=>`<option value="${esc(avatar)}" ${avatar===data.avatar?'selected':''}>${esc(avatar)}</option>`).join('')}</select><button class="btn primary wide" onclick="savePersonalDetails()">Save profile</button></div>`,'half')}
+function syncConflictPanel(){const conflicts=data.settings.syncConflicts||[];if(!conflicts.length)return '';return card('Resolve sync conflicts','Choose which copy to keep for each record. Your choice is saved locally and synced when online.',conflicts.map((conflict,index)=>`<article class="item" style="display:block"><b>${esc(conflict.collection)} · ${esc(conflict.key)}</b><div class="grid" style="margin-top:8px"><div><small>Your device</small><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(conflict.local,null,2))}</pre></div><div><small>Cloud copy</small><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(conflict.cloud,null,2))}</pre></div></div><div class="row"><button class="btn" type="button" onclick="resolveSyncConflict(${index},'local')">Keep device copy</button><button class="btn primary" type="button" onclick="resolveSyncConflict(${index},'cloud')">Use cloud copy</button></div></article>`).join(''),'full')}
+async function resolveSyncConflict(index,choice){const conflicts=data.settings.syncConflicts||[],conflict=conflicts[index];if(!conflict||!['local','cloud'].includes(choice))return;if(choice==='local'){data.settings.cloudPreferLocal=Array.isArray(data.settings.cloudPreferLocal)?data.settings.cloudPreferLocal:[];if(!data.settings.cloudPreferLocal.some(entry=>entry.collection===conflict.collection&&entry.key===conflict.key))data.settings.cloudPreferLocal.push({collection:conflict.collection,key:conflict.key})}else{const items=Array.isArray(data[conflict.collection])?data[conflict.collection]:[];const found=items.findIndex((item,itemIndex)=>globalThis.MyLifeCloudSync?.recordKey(conflict.collection,itemIndex,item)===conflict.key);if(found<0)items.push(conflict.cloud);else items[found]=conflict.cloud;data[conflict.collection]=items}data.settings.syncConflicts=conflicts.filter(item=>item.collection!==conflict.collection||item.key!==conflict.key);if(!save())return;render();clearTimeout(cloudSyncTimer);await runCloudSync()}
+function settings(){const avatars=['🌷','🦢','🎀','🦋','👑','🌸','🐈','🐰'];if(data.avatar&&!avatars.includes(data.avatar))avatars.unshift(data.avatar);return `${title('Personalise your planner','Make this space feel like yours.') }<div class="grid">${syncConflictPanel()}${card('Your account',`Signed in as ${esc(authProfile?.email||'')}. Your profile is private to your account.`,`<div class="form"><input id="setName" value="${esc(data.name)}" placeholder="Display name"><select id="setAvatar">${avatars.map(avatar=>`<option value="${esc(avatar)}" ${avatar===data.avatar?'selected':''}>${esc(avatar)}</option>`).join('')}</select><button class="btn primary wide" onclick="savePersonalDetails()">Save profile</button></div>`,'half')}
 ${card('Choose your palette','Switch the mood of your planner.',`<div class="tabs"><button type="button" class="tab ${data.theme==='rose'?'active':''}" aria-pressed="${data.theme==='rose'}" onclick="setTheme('rose')">Rose luxury</button><button type="button" class="tab ${data.theme==='burgundy'?'active':''}" aria-pressed="${data.theme==='burgundy'}" onclick="setTheme('burgundy')">Burgundy</button><button type="button" class="tab ${data.theme==='forest'?'active':''}" aria-pressed="${data.theme==='forest'}" onclick="setTheme('forest')">Forest</button><button type="button" class="tab ${data.theme==='cream'?'active':''}" aria-pressed="${data.theme==='cream'}" onclick="setTheme('cream')">Cream</button><button type="button" class="tab ${data.theme==='pink'?'active':''}" aria-pressed="${data.theme==='pink'}" onclick="setTheme('pink')">Powder pink</button></div><p class="muted">More patterns, photo backgrounds and font choices can be added in a later design pass.</p>`,'half')}
 ${card('Choose your spaces','Turn the sections you want on or off. Faith features are optional.',`${[['planner','Life planning'],['goals','Goals & vision'],['finance','Money management'],['wellness','Health & movement'],['faith','Christian faith journal'],['meals','Meals & groceries'],['journal','Journaling & stickers'],['companion','AI Companion'],['content','Content creation'],['life','Personal life lists']].map(([id,label])=>`<label class="item"><input class="check" type="checkbox" ${((data.settings.modules||[]).includes(id))?'checked':''} onchange="toggleModule('${id}',this.checked)"><span class="grow">${label}</span></label>`).join('')}<p class="muted">Your choices only affect your own planner on this device.</p>`,'half')}
 ${card('Privacy, backup & cloud sync','Understand where your information lives.',`<div id="syncDetails" class="notice"><b>Cloud sync:</b> Your local copy remains available. Changes are sent only to your authenticated Supabase account when configured. Unresolved conflicts are retained for review and are never silently replaced.</div><p class="muted">Use Backup to export a JSON copy. Restore imports that copy into this account.</p><button class="btn" onclick="exportData()">Download backup</button><p class="muted" style="margin-top:12px">Install: open the hosted site in Safari/Chrome, use Share or browser menu, then choose “Add to Home Screen” when available. PWA installation needs hosting over HTTPS.</p>`,'full')}
 ${aiPrivacySettings()}</div>`}
 function render(){let map={home:dashboard,planner,goals,finance,wellness,faith,meals,journal,companion:aiCompanion,content,life,settings};$('#view').innerHTML=(map[current]||dashboard)();$('#pageTitle').textContent=current==='home'?'A beautiful new chapter':sections.find(x=>x[0]===current)[2];$('#dateLine').textContent=dateText();$('#sideName').textContent=data.name;$('#sideAvatar').textContent=data.avatar;let warning=$('#storageWarning');warning.classList.toggle('hidden',!storageReadError);warning.textContent=storageReadError?'Saved planner data could not be read. Restore a valid backup before making changes; the unread data has been left untouched.':'';labelFormControls();let vf=$('#visionFile');if(vf)vf.onchange=async()=>{let f=vf.files[0];if(!f)return;try{const url=await compressVisionImage(f);let savedVision=url;const client=authController?.getClient?.();if(activeUserId&&client&&globalThis.MyLifeCloudSync){const response=await fetch(url);savedVision=await MyLifeCloudSync.uploadPrivateVisionBoard({client,userId:activeUserId,file:await response.blob()})}data.settings.vision=savedVision;if(save())render()}catch(error){console.error('Could not prepare vision-board image.',error);toast(error.message||'The image could not be saved. Please try a smaller image.');vf.value=''}};if(current==='goals'&&data.settings.vision)$('#visionPreview').innerHTML=`<div class="notice">Private vision-board image saved${data.settings.vision.startsWith('vision')||data.settings.vision.includes('/')?' to your account':''}. The image is not shared publicly.</div><button class="btn" type="button" onclick="removeVisionImage()">Remove image</button>`;applyTheme()}
 function labelFormControls(){let generatedId=0;document.querySelectorAll('#view input,#view textarea,#view select').forEach(field=>{if(field.labels?.length||field.getAttribute('aria-label'))return;if(!field.id)field.id=`planner-control-${generatedId++}`;const context=field.closest('.item')?.querySelector('.grow')?.textContent.trim(),labelText=field.getAttribute('placeholder')||(context?`Complete ${context}`:field.id.replace(/([A-Z])/g,' $1').replace(/^./,x=>x.toUpperCase()));const label=document.createElement('label');label.className='sr-only';label.htmlFor=field.id;label.textContent=labelText;field.parentElement.insertBefore(label,field)});document.querySelectorAll('#view button:not([aria-label])').forEach(button=>{if(button.textContent.trim()==='×')button.setAttribute('aria-label','Delete item')})}
-function addTask(){let t=$('#taskText').value.trim();if(!t)return;data.tasks.push({text:t,when:$('#taskWhen').value,cat:$('#taskCat').value,done:false});save();render()}
+function newCloudRecord(collection,item){if(activeUserId&&item&&typeof item==='object'&&typeof item._cloudKey!=='string'){const id=globalThis.crypto?.randomUUID?.();if(id)item._cloudKey=`${collection}:${id}`}return item}
+function addTask(){let t=$('#taskText').value.trim();if(!t)return;data.tasks.push(newCloudRecord('tasks',{text:t,when:$('#taskWhen').value,cat:$('#taskCat').value,done:false}));save();render()}
 function toggleTask(i){data.tasks[i].done=!data.tasks[i].done;save();render()}
-function del(k,i){data[k].splice(i,1);save();render()}
+function del(k,i){const item=data[k][i];if(activeUserId&&item!==undefined){data.settings.cloudDeletedKeys=Array.isArray(data.settings.cloudDeletedKeys)?data.settings.cloudDeletedKeys:[];const key=globalThis.MyLifeCloudSync?.recordKey(k,i,item);if(key&&!data.settings.cloudDeletedKeys.some(entry=>entry.collection===k&&entry.key===key))data.settings.cloudDeletedKeys.push({collection:k,key})}data[k].splice(i,1);save();render()}
 function openAppointmentForm(date=localDateISO(),index=-1){appointmentEditingIndex=index;const event=index>=0?data.events[index]:null;$('#appointmentDialogTitle').textContent=event?'Edit appointment':'Add appointment';$('#appointmentTitle').value=event?.title||'';$('#appointmentDate').value=event?.date||date||localDateISO();$('#appointmentTime').value=event?.time||'';$('#appointmentType').value=event?.type||'Personal';$('#appointmentDialog').showModal();$('#appointmentTitle').focus()}
 function closeAppointmentForm(){$('#appointmentDialog').close()}
-function saveAppointment(event){event.preventDefault();const title=$('#appointmentTitle').value.trim(),date=$('#appointmentDate').value;if(!title||!isISODate(date)){toast('Enter an appointment name and a valid date.');return}const appointment={title,date,time:$('#appointmentTime').value,type:$('#appointmentType').value};if(appointmentEditingIndex>=0)data.events[appointmentEditingIndex]=appointment;else data.events.push(appointment);if(save()){closeAppointmentForm();render();toast(appointmentEditingIndex>=0?'Appointment updated':'Appointment saved')}else render();appointmentEditingIndex=-1}
-function addEvent(){let t=$('#evTitle')?.value.trim();if(!t)return;data.events.push({title:t,date:$('#evDate').value,time:$('#evTime').value,type:$('#evType').value});save();render()}
+function saveAppointment(event){event.preventDefault();const title=$('#appointmentTitle').value.trim(),date=$('#appointmentDate').value;if(!title||!isISODate(date)){toast('Enter an appointment name and a valid date.');return}const existing=appointmentEditingIndex>=0?data.events[appointmentEditingIndex]:null;let appointment={title,date,time:$('#appointmentTime').value,type:$('#appointmentType').value};if(existing)appointment._cloudKey=existing._cloudKey||`events:${appointmentEditingIndex}`;else appointment=newCloudRecord('events',appointment);if(appointmentEditingIndex>=0)data.events[appointmentEditingIndex]=appointment;else data.events.push(appointment);if(save()){closeAppointmentForm();render();toast(appointmentEditingIndex>=0?'Appointment updated':'Appointment saved')}else render();appointmentEditingIndex=-1}
+function addEvent(){let t=$('#evTitle')?.value.trim();if(!t)return;data.events.push(newCloudRecord('events',{title:t,date:$('#evDate').value,time:$('#evTime').value,type:$('#evType').value}));save();render()}
 function pickDate(d){openAppointmentForm(d)}
-function addGoal(){let t=$('#goalText').value.trim();if(t){data.goals.push({text:t,date:$('#goalDate').value,progress:0});save();render()}}
+function addGoal(){let t=$('#goalText').value.trim();if(t){data.goals.push(newCloudRecord('goals',{text:t,date:$('#goalDate').value,progress:0}));save();render()}}
 function progressGoal(i,v){data.goals[i].progress=+v;if(!save()){const slider=$(`#goalProgress${i}`)?.closest('.item')?.querySelector('input[type="range"]');if(slider)slider.value=data.goals[i]?.progress??0}const progress=data.goals[i]?.progress??0,label=$(`#goalProgress${i}`);if(label)label.textContent=progress}
 function water(n){if(data.waterDate!==new Date().toDateString()){data.water=0;data.waterDate=new Date().toDateString()}data.water=Math.max(0,Math.min(8,data.water+n));save();render()}
 function habit(h,v){data.settings['habit_'+h]=v;save()}
@@ -349,16 +352,16 @@ function getWellnessCheckins(){
  return record.checks
 }
 function setWellnessCheckin(h,checked){const checks=getWellnessCheckins();if(checked)checks[h]=true;else delete checks[h];if(!save())render()}
-function addBible(){let p=$('#biblePassage').value.trim();if(p){data.bible.unshift({passage:p,date:$('#bibleDate').value,thought:$('#bibleThought').value});save();render()}}
-function addPrayer(){let t=$('#prayerText').value.trim();if(t){data.prayers.unshift({text:t,date:dateText()});save();render()}}
-function addNote(){let n=$('#reqName').value.trim(),s=$('#reqStatus').value.trim();if(n||s){data.notes.push({name:n,status:s});save();render()}}
-function addMeal(){let n=$('#mealName').value.trim();if(n){data.meals.push({name:n,time:$('#mealTime').value,kind:$('#mealKind').value});save();render()}}
+function addBible(){let p=$('#biblePassage').value.trim();if(p){data.bible.unshift(newCloudRecord('bible',{passage:p,date:$('#bibleDate').value,thought:$('#bibleThought').value}));save();render()}}
+function addPrayer(){let t=$('#prayerText').value.trim();if(t){data.prayers.unshift(newCloudRecord('prayers',{text:t,date:dateText()}));save();render()}}
+function addNote(){let n=$('#reqName').value.trim(),s=$('#reqStatus').value.trim();if(n||s){data.notes.push(newCloudRecord('notes',{name:n,status:s}));save();render()}}
+function addMeal(){let n=$('#mealName').value.trim();if(n){data.meals.push(newCloudRecord('meals',{name:n,time:$('#mealTime').value,kind:$('#mealKind').value}));save();render()}}
 function addGrocery(){let v=$('#grocery').value.trim();if(v){data.settings.groceries=[...(data.settings.groceries||[]),v];save();render()}}
 function removeGrocery(i){data.settings.groceries.splice(i,1);save();render()}
-function addJournal(){let t=$('#journalTitle').value.trim()||'Untitled page';data.journal.unshift({title:t,date:$('#journalDate').value,body:$('#journalBody').value});save();render()}
-function addPost(){let t=$('#postTitle').value.trim();if(t){data.posts.unshift({title:t,platform:$('#postPlatform').value,script:$('#postScript').value});save();render()}}
-function addMoney(){let what=$('#moneyWhat').value.trim(),amount=+$('#moneyAmount').value;if(what&&amount>0){data.transactions.unshift({what,amount,type:$('#moneyType').value});save();render()}}
-function addLife(){let t=$('#lifeItem').value.trim();if(t){data.shopping.unshift({text:t,type:$('#lifeType').value});save();render()}}
+function addJournal(){let t=$('#journalTitle').value.trim()||'Untitled page';data.journal.unshift(newCloudRecord('journal',{title:t,date:$('#journalDate').value,body:$('#journalBody').value}));save();render()}
+function addPost(){let t=$('#postTitle').value.trim();if(t){data.posts.unshift(newCloudRecord('posts',{title:t,platform:$('#postPlatform').value,script:$('#postScript').value}));save();render()}}
+function addMoney(){let what=$('#moneyWhat').value.trim(),amount=+$('#moneyAmount').value;if(what&&amount>0){data.transactions.unshift(newCloudRecord('transactions',{what,amount,type:$('#moneyType').value}));save();render()}}
+function addLife(){let t=$('#lifeItem').value.trim();if(t){data.shopping.unshift(newCloudRecord('shopping',{text:t,type:$('#lifeType').value}));save();render()}}
 function saveHealthNote(){data.settings.healthNote=$('#healthNote').value;if(save())toast('Health note saved');else render()}
 function saveWeight(){data.weight=$('#weightVal').value;if(save())toast('Check-in saved');else render()}
 function saveSermon(){data.settings.sermon=$('#sermon').value;if(save())toast('Sermon notes saved');else render()}
@@ -460,6 +463,11 @@ async function runCloudSync(){
    data=result.data;savedSnapshot=JSON.stringify(data);localStorage.setItem(activeDataStorageKey,savedSnapshot);
    if(result.conflicts.length)toast('Cloud and local edits differ. Both copies were kept for review; cloud data was not overwritten.');
   }
+  if(result.state==='synced'&&pendingLegacyMigrationUserId===activeUserId){
+   await confirmLegacyMigrationAfterSync(client,activeUserId,true,result);
+   pendingLegacyMigrationUserId=null;
+  }
+  return result;
  }catch(error){
   console.error('Cloud sync failed.',error);setSyncStatus('error',true);
  }finally{cloudSyncInFlight=false}
@@ -471,14 +479,14 @@ function queueCloudSync(){
 }
 async function migrateLegacySourceIfNeeded(user,client){
  const migration=localStorage.getItem('ritm-supabase-migration-v1:'+user.id);
- if(!migration)return;
- const source=localStorage.getItem(STORAGE_KEY);if(!source)return;
+ if(!migration)return false;
+ const source=localStorage.getItem(STORAGE_KEY);if(!source)return false;
  let sourceData;
  try{sourceData=JSON.parse(source)}catch(error){return}
  const {data:existing}=await client.from('legacy_migrations').select('id,status').eq('user_id',user.id).maybeSingle();
- if(existing)return;
+ if(existing)return existing.status==='imported';
  const {data:cloudRows,error:cloudError}=await client.from('planner_records').select('id').eq('user_id',user.id).limit(1);
- if(cloudError||cloudRows?.length)return;
+ if(cloudError||cloudRows?.length)return false;
  let visionPath=null;
  const vision=sourceData?.settings?.vision;
  if(typeof vision==='string'&&vision.startsWith('data:image/')){
@@ -489,7 +497,10 @@ async function migrateLegacySourceIfNeeded(user,client){
   }catch(error){throw new Error('The private vision-board image could not be uploaded. Migration was left pending.')}
  }
  await MyLifeCloudSync.migrateLegacyData({client,userId:user.id,sourceData,migrationId:migration,storage:localStorage,visionPath});
+ return true;
 }
+async function confirmLegacyMigration(client,userId){const migrationId=localStorage.getItem('ritm-supabase-migration-v1:'+userId);if(!migrationId)return;const {data,error}=await client.rpc('confirm_legacy_planner_migration',{p_migration_id:migrationId});if(error||data!==true)throw new Error('The imported cloud copy could not be confirmed; the private migration snapshot was retained.')}
+async function confirmLegacyMigrationAfterSync(client,userId,imported,syncResult){if(!imported||syncResult?.state!=='synced')return false;await confirmLegacyMigration(client,userId);return true}
 async function loadCloudAIConversations(client){
  if(!activeUserId)return;
  const {data,error}=await client.from('ai_conversations').select('id,title,messages,updated_at').eq('user_id',activeUserId).order('updated_at',{ascending:false}).limit(50);
@@ -536,7 +547,8 @@ async function activatePlannerForUser(user,client,isCurrent=()=>true){
  data.theme=authProfile.theme||data.theme;
  current='home';nav();render();
  try{
-  await migrateLegacySourceIfNeeded(user,client);
+  const migrationImported=await migrateLegacySourceIfNeeded(user,client);
+  if(migrationImported)pendingLegacyMigrationUserId=user.id;
   await runCloudSync();
   await loadCloudAIConversations(client);
  }catch(error){

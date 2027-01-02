@@ -3,7 +3,8 @@
 ## Implemented
 
 - Added an AI Companion navigation section with local conversation history, new/clear controls, suggested prompts, responsive chat layout, typing feedback, per-category consent checkboxes, and per-message provider-processing confirmation.
-- Added a cloud-sync library that preserves local data, queues offline changes, merges cloud records safely, records conflicting edits instead of silently replacing information, and uses stable Supabase record keys.
+- Added a cloud-sync library that preserves local data, queues offline changes, propagates deletions with payload-cleared tombstones, preserves migration keys, and records conflicting edits for explicit local/cloud review.
+- The private migration snapshot is confirmed and cleared only after all imported records sync successfully; local browser data remains unchanged.
 - Added private vision-board uploads to the existing `vision-boards` bucket.
 - Added account-scoped AI conversation storage in Supabase with RLS.
 - Updated settings and PWA caching for the companion and cloud-sync module.
