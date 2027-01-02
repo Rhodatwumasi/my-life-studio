@@ -147,6 +147,38 @@ test('offline deletion intent is written as a tombstone without re-uploading pri
   assert.equal(JSON.stringify(upserted).includes('Private journal entry'), false);
 });
 
+test('offline deletion creates a tombstone even when no cloud copy exists yet', async () => {
+  let upserted;
+  const result = await runSync({
+    client: {
+      from() {
+        let orderCount = 0;
+        return {
+          select() { return this; },
+          eq() { return this; },
+          order() {
+            orderCount += 1;
+            return orderCount === 2 ? Promise.resolve({ data: [], error: null }) : this;
+          },
+          upsert(rows) { upserted = rows; return Promise.resolve({ error: null }); },
+        };
+      },
+    },
+    userId: 'user-id',
+    localData: {
+      tasks: [],
+      settings: { cloudDeletedKeys: [{ collection: 'tasks', key: 'tasks:stable-id' }] },
+    },
+    online: true,
+  });
+
+  assert.equal(result.state, 'synced');
+  assert.equal(upserted.length, 1);
+  assert.equal(upserted[0].is_deleted, true);
+  assert.equal(upserted[0].legacy_key, 'sync:tasks:tasks:stable-id');
+  assert.deepEqual(upserted[0].payload, { _cloudKey: 'tasks:stable-id' });
+});
+
 test('offline sync preserves local data and reports pending status', async () => {
   const local = { tasks: [{ text: 'Offline task' }], settings: {} };
   const statuses = [];

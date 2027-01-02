@@ -144,16 +144,15 @@
       const existing = (cloudRows || []).find((row) => (
         row.collection === entry.collection && cloudRecordKey(entry.collection, row) === entry.key
       ));
-      if (existing && !existing.is_deleted) {
-        tombstones.push({
-          user_id: userId,
-          collection: entry.collection,
-          position: existing.position,
-          payload: { _cloudKey: entry.key },
-          legacy_key: existing.legacy_key || `sync:${entry.collection}:${entry.key}`,
-          is_deleted: true,
-        });
-      }
+      if (existing?.is_deleted) continue;
+      tombstones.push({
+        user_id: userId,
+        collection: entry.collection,
+        position: existing?.position || 0,
+        payload: { _cloudKey: entry.key },
+        legacy_key: existing?.legacy_key || `sync:${entry.collection}:${entry.key}`,
+        is_deleted: true,
+      });
     }
     if (rows.length || tombstones.length) {
       const { error: writeError } = await client

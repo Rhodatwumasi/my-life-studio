@@ -327,6 +327,41 @@ test('private migration snapshot confirmation runs only after a successful sync'
   ]]);
 });
 
+test('a later successful cloud sync confirms a pending migration snapshot', async () => {
+  const { context, persisted } = createApp();
+  const migrationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  persisted.set('ritm-supabase-migration-v1:test-user', migrationId);
+  const calls = [];
+  const syncStates = ['offline', 'synced'];
+  context.testClient = {
+    rpc: async (...args) => {
+      calls.push(args);
+      return { data: true, error: null };
+    },
+  };
+  context.MyLifeCloudSync = {
+    runSync: async ({ localData }) => ({
+      state: syncStates.shift(),
+      data: localData,
+      conflicts: [],
+    }),
+  };
+  vm.runInContext(
+    'activeUserId = "test-user"; authController = { getClient: () => testClient }; pendingLegacyMigrationUserId = "test-user"',
+    context,
+  );
+
+  await vm.runInContext('runCloudSync()', context);
+  assert.equal(calls.length, 0);
+  await vm.runInContext('runCloudSync()', context);
+
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [[
+    'confirm_legacy_planner_migration',
+    { p_migration_id: migrationId },
+  ]]);
+  assert.equal(vm.runInContext('pendingLegacyMigrationUserId', context), null);
+});
+
 test('finance, wellness, faith, journal and planner sections keep their existing controls', () => {
   const { context } = createApp({
     transactions: [{ what: 'Groceries', amount: 25, type: 'Expense' }],

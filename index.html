@@ -184,7 +184,7 @@ let storageReadError=false,data=normalizeData(defaults),activeUserId=null,active
 let savedSnapshot=JSON.stringify(data);
 let current='home';
 let calendarCursor=new Date(new Date().getFullYear(),new Date().getMonth(),1),appointmentEditingIndex=-1;
-let cloudSyncTimer=null,cloudSyncInFlight=false;
+let cloudSyncTimer=null,cloudSyncInFlight=false,pendingLegacyMigrationUserId=null;
 const $=s=>document.querySelector(s);
 function save(){
  const rollback=()=>{data=JSON.parse(savedSnapshot)};
@@ -463,6 +463,10 @@ async function runCloudSync(){
    data=result.data;savedSnapshot=JSON.stringify(data);localStorage.setItem(activeDataStorageKey,savedSnapshot);
    if(result.conflicts.length)toast('Cloud and local edits differ. Both copies were kept for review; cloud data was not overwritten.');
   }
+  if(result.state==='synced'&&pendingLegacyMigrationUserId===activeUserId){
+   await confirmLegacyMigrationAfterSync(client,activeUserId,true,result);
+   pendingLegacyMigrationUserId=null;
+  }
   return result;
  }catch(error){
   console.error('Cloud sync failed.',error);setSyncStatus('error',true);
@@ -544,8 +548,8 @@ async function activatePlannerForUser(user,client,isCurrent=()=>true){
  current='home';nav();render();
  try{
   const migrationImported=await migrateLegacySourceIfNeeded(user,client);
-  const syncResult=await runCloudSync();
-  await confirmLegacyMigrationAfterSync(client,user.id,migrationImported,syncResult);
+  if(migrationImported)pendingLegacyMigrationUserId=user.id;
+  await runCloudSync();
   await loadCloudAIConversations(client);
  }catch(error){
   console.error('Cloud migration or sync could not complete.',error);
