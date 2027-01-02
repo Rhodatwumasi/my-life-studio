@@ -242,10 +242,20 @@ function content(){return `${title('Content studio','Ideas, scripts and captions
 ${card('Prompt companion','Use this prompt with ChatGPT when you want a creative assist.',`<div class="quote">“Help me turn this idea into an engaging, accurate and relatable Ghanaian health-education video. Give me a strong hook, a simple explanation, a short script and a caption. Avoid making unsupported medical claims.”</div><button class="btn soft" onclick="copyText('Help me turn this idea into an engaging, accurate and relatable Ghanaian health-education video. Give me a strong hook, a simple explanation, a short script and a caption. Avoid making unsupported medical claims.')">Copy prompt</button><p class="muted">No automatic ChatGPT API connection is configured.</p>`,'half')}</div>`}
 function life(){return `${title('Life & little things','The beautiful details that make up a whole life.') }<div class="grid">${card('Little life list','Shopping, wardrobe, books, home, travel and bucket-list notes.',`<div class="form"><input id="lifeItem" placeholder="Add a book, wish, outfit, trip or task"><select id="lifeType"><option>Bucket list</option><option>Shopping wishlist</option><option>Reading list</option><option>Wardrobe / outfit</option><option>Home</option><option>Travel</option><option>Family</option><option>Social</option></select><button class="btn primary wide" onclick="addLife()">Save to my list</button></div><div class="list">${data.shopping.map((x,i)=>`<div class="item"><div class="grow">${esc(x.text)}<small>${esc(x.type)}</small></div><button type="button" aria-label="Delete personal list item" onclick="del('shopping',${i})">×</button></div>`).join('')||'<p class="muted">Your little lists will live here.</p>'}</div>`,'half')}
 ${card('My personal notes','A catch-all for the details you do not want to forget.',`<textarea id="lifeNote" placeholder="Family plans, friendships, returns, subscriptions, cleaning routines…">${esc(data.settings.lifeNote||'')}</textarea><button class="btn primary" onclick="saveLifeNote()">Save note</button>`,'half')}</div>`}
+const AI_CONSENT_CATEGORIES=[
+ ['schedule','Tasks, appointments and goals'],
+ ['finance','Budgeting and savings'],
+ ['wellness','Meals and wellness routines'],
+ ['faith','Faith and prayer notes'],
+ ['journal','Private journal entries'],
+];
+let pendingAIConsent={},aiConsentQueue=Promise.resolve();
+function aiPrivacySettings(){const consent=authProfile?.preferences?.aiCompanionConsent||{};return card('Future AI Companion privacy','Choose what the future assistant may read. Nothing is sent to an AI provider by these settings.',`<p class="notice">These choices only save your privacy preferences. The AI Companion is not active. If enabled in a future release, every request will require confirmation before your message or any selected records are sent to the configured provider.</p>${AI_CONSENT_CATEGORIES.map(([key,label])=>`<label class="item"><input class="check" type="checkbox" ${consent[key]===true?'checked':''} onchange="setAiConsent('${key}',this.checked)"><span class="grow">${label}</span></label>`).join('')}<p class="muted">Finance, wellness, faith and journal information are optional and off until you turn them on. You can change these choices at any time.</p>`,'full')}
 function settings(){const avatars=['🌷','🦢','🎀','🦋','👑','🌸','🐈','🐰'];if(data.avatar&&!avatars.includes(data.avatar))avatars.unshift(data.avatar);return `${title('Personalise your planner','Make this space feel like yours.') }<div class="grid">${card('Your account',`Signed in as ${esc(authProfile?.email||'')}. Your profile is private to your account.`,`<div class="form"><input id="setName" value="${esc(data.name)}" placeholder="Display name"><select id="setAvatar">${avatars.map(avatar=>`<option value="${esc(avatar)}" ${avatar===data.avatar?'selected':''}>${esc(avatar)}</option>`).join('')}</select><button class="btn primary wide" onclick="savePersonalDetails()">Save profile</button></div>`,'half')}
 ${card('Choose your palette','Switch the mood of your planner.',`<div class="tabs"><button type="button" class="tab ${data.theme==='rose'?'active':''}" aria-pressed="${data.theme==='rose'}" onclick="setTheme('rose')">Rose luxury</button><button type="button" class="tab ${data.theme==='burgundy'?'active':''}" aria-pressed="${data.theme==='burgundy'}" onclick="setTheme('burgundy')">Burgundy</button><button type="button" class="tab ${data.theme==='forest'?'active':''}" aria-pressed="${data.theme==='forest'}" onclick="setTheme('forest')">Forest</button><button type="button" class="tab ${data.theme==='cream'?'active':''}" aria-pressed="${data.theme==='cream'}" onclick="setTheme('cream')">Cream</button><button type="button" class="tab ${data.theme==='pink'?'active':''}" aria-pressed="${data.theme==='pink'}" onclick="setTheme('pink')">Powder pink</button></div><p class="muted">More patterns, photo backgrounds and font choices can be added in a later design pass.</p>`,'half')}
 ${card('Choose your spaces','Turn the sections you want on or off. Faith features are optional.',`${[['planner','Life planning'],['goals','Goals & vision'],['finance','Money management'],['wellness','Health & movement'],['faith','Christian faith journal'],['meals','Meals & groceries'],['journal','Journaling & stickers'],['content','Content creation'],['life','Personal life lists']].map(([id,label])=>`<label class="item"><input class="check" type="checkbox" ${((data.settings.modules||[]).includes(id))?'checked':''} onchange="toggleModule('${id}',this.checked)"><span class="grow">${label}</span></label>`).join('')}<p class="muted">Your choices only affect your own planner on this device.</p>`,'half')}
-${card('Privacy, backup & installation','Understand where your information lives.',`<div class="notice"><b>Current build:</b> information is saved in this browser on this device using local storage. It is not an individual cloud account, encrypted cloud vault or automatic cloud backup. Anyone with access to this browser profile may be able to access it. Avoid storing highly sensitive information.</div><p class="muted">Use Backup regularly to download a JSON copy. Restore imports that copy into this browser.</p><button class="btn" onclick="exportData()">Download backup</button><p class="muted" style="margin-top:12px">Install: open the hosted site in Safari/Chrome, use Share or browser menu, then choose “Add to Home Screen” when available. PWA installation needs hosting over HTTPS.</p>`,'full')}</div>`}
+${card('Privacy, backup & installation','Understand where your information lives.',`<div class="notice"><b>Current build:</b> information is saved in this browser on this device using local storage. It is not an individual cloud account, encrypted cloud vault or automatic cloud backup. Anyone with access to this browser profile may be able to access it. Avoid storing highly sensitive information.</div><p class="muted">Use Backup regularly to download a JSON copy. Restore imports that copy into this browser.</p><button class="btn" onclick="exportData()">Download backup</button><p class="muted" style="margin-top:12px">Install: open the hosted site in Safari/Chrome, use Share or browser menu, then choose “Add to Home Screen” when available. PWA installation needs hosting over HTTPS.</p>`,'full')}
+${aiPrivacySettings()}</div>`}
 function render(){let map={home:dashboard,planner,goals,finance,wellness,faith,meals,journal,content,life,settings};$('#view').innerHTML=(map[current]||dashboard)();$('#pageTitle').textContent=current==='home'?'A beautiful new chapter':sections.find(x=>x[0]===current)[2];$('#dateLine').textContent=dateText();$('#sideName').textContent=data.name;$('#sideAvatar').textContent=data.avatar;let warning=$('#storageWarning');warning.classList.toggle('hidden',!storageReadError);warning.textContent=storageReadError?'Saved planner data could not be read. Restore a valid backup before making changes; the unread data has been left untouched.':'';labelFormControls();let vf=$('#visionFile');if(vf)vf.onchange=async()=>{let f=vf.files[0];if(!f)return;try{const url=await compressVisionImage(f);data.settings.vision=url;if(save())render()}catch(error){console.error('Could not prepare vision-board image.',error);toast(error.message||'The image could not be saved. Please try a smaller image.');vf.value=''}};if(current==='goals'&&data.settings.vision)$('#visionPreview').innerHTML=`<img class="photo" alt="Saved vision-board image" src="${esc(data.settings.vision)}"><button class="btn" type="button" onclick="removeVisionImage()">Remove image</button>`;applyTheme()}
 function labelFormControls(){let generatedId=0;document.querySelectorAll('#view input,#view textarea,#view select').forEach(field=>{if(field.labels?.length||field.getAttribute('aria-label'))return;if(!field.id)field.id=`planner-control-${generatedId++}`;const context=field.closest('.item')?.querySelector('.grow')?.textContent.trim(),labelText=field.getAttribute('placeholder')||(context?`Complete ${context}`:field.id.replace(/([A-Z])/g,' $1').replace(/^./,x=>x.toUpperCase()));const label=document.createElement('label');label.className='sr-only';label.htmlFor=field.id;label.textContent=labelText;field.parentElement.insertBefore(label,field)});document.querySelectorAll('#view button:not([aria-label])').forEach(button=>{if(button.textContent.trim()==='×')button.setAttribute('aria-label','Delete item')})}
 function addTask(){let t=$('#taskText').value.trim();if(!t)return;data.tasks.push({text:t,when:$('#taskWhen').value,cat:$('#taskCat').value,done:false});save();render()}
@@ -336,13 +346,32 @@ $('#exportBtn').onclick=exportData;$('#importBtn').onclick=()=>$('#restoreFile')
 $('#settingsBtn').onclick=()=>go('settings');$('#appointmentForm').addEventListener('submit',saveAppointment);
 async function updateAccountProfile(changes){
  if(!activeUserId||!authController?.getClient())throw new Error('Sign in before updating your profile.');
- const {error}=await authController.getClient().from('profiles').update(changes).eq('id',activeUserId);
+ const userId=activeUserId,client=authController.getClient();
+ const {error}=await client.from('profiles').update(changes).eq('id',userId);
  if(error)throw error;
+ if(activeUserId!==userId)throw new Error('Your sign-in changed before the profile could be saved.');
  authProfile={...authProfile,...changes};
 }
-async function activatePlannerForUser(user,client){
- const {data:profile,error}=await client.from('profiles').select('id,display_name,avatar,theme').eq('id',user.id).single();
+async function setAiConsent(category,allowed){
+ if(!AI_CONSENT_CATEGORIES.some(([key])=>key===category))return;
+ const ownerId=activeUserId;
+ if(!ownerId){toast('Sign in before changing privacy preferences.');return}
+ pendingAIConsent[category]=allowed;
+ const requested={...pendingAIConsent};
+ const update=aiConsentQueue.then(async()=>{
+  if(activeUserId!==ownerId)throw new Error('Your sign-in changed before the privacy preference could be saved.');
+  const consent={...(authProfile?.preferences?.aiCompanionConsent||{}),...requested};
+  await updateAccountProfile({preferences:{...(authProfile?.preferences||{}),aiCompanionConsent:consent}});
+  for(const [key,value] of Object.entries(requested))if(pendingAIConsent[key]===value)delete pendingAIConsent[key];
+ });
+ aiConsentQueue=update.catch(()=>{});
+ try{await update;render();toast('Privacy preference saved')}
+ catch(error){console.error('Could not save AI privacy preference.',error);render();toast('Your privacy preference could not be saved. Please try again.')}
+}
+async function activatePlannerForUser(user,client,isCurrent=()=>true){
+ const {data:profile,error}=await client.from('profiles').select('id,display_name,avatar,theme,preferences').eq('id',user.id).single();
  if(error)throw new Error('Your account profile could not be loaded. Please try again.');
+ if(!isCurrent())return;
  authProfile={...profile,email:user.email};
  const owner=localStorage.getItem(STORAGE_OWNER_KEY);
  activeDataStorageKey=owner===null||owner===user.id?STORAGE_KEY:`${STORAGE_KEY}:${user.id}`;
@@ -351,12 +380,18 @@ async function activatePlannerForUser(user,client){
  storageReadError=false;
  try{data=stored===null?normalizeData(defaults):normalizeData(JSON.parse(stored))}
  catch(error){storageReadError=true;console.error('Could not read this account planner data.',error);throw new Error('Your saved planner could not be read. Your original data has been left unchanged.')}
- activeUserId=user.id;
+ if(!isCurrent())return;
  const profileChanges={};
  if(!profile.display_name){const name=user.user_metadata?.display_name||(data.name!=='Your name'?data.name:'');if(name)profileChanges.display_name=name}
  if(!profile.avatar&&data.avatar)profileChanges.avatar=data.avatar;
  if(!profile.theme&&data.theme)profileChanges.theme=data.theme;
- if(Object.keys(profileChanges).length)await updateAccountProfile(profileChanges);
+ if(Object.keys(profileChanges).length){
+  const {error:updateError}=await client.from('profiles').update(profileChanges).eq('id',user.id);
+  if(updateError)throw new Error('Your account profile could not be saved. Please try again.');
+  authProfile={...authProfile,...profileChanges};
+ }
+ if(!isCurrent())return;
+ activeUserId=user.id;
  data.name=authProfile.display_name||data.name;
  data.avatar=authProfile.avatar||data.avatar;
  data.theme=authProfile.theme||data.theme;
@@ -365,7 +400,10 @@ async function activatePlannerForUser(user,client){
 }
 function clearPlannerForSignOut(){
  activeUserId=null;authProfile=null;data=normalizeData(defaults);savedSnapshot=JSON.stringify(data);storageReadError=false;
+ pendingAIConsent={};aiConsentQueue=Promise.resolve();
  $('#view').textContent='';$('#sideNav').innerHTML='';$('#bottomNav').innerHTML='';$('#welcomeSetup').classList.add('hidden');
+ $('#sideName').textContent='Your name';$('#sideAvatar').textContent='🌷';$('#pageTitle').textContent='A beautiful new chapter';$('#dateLine').textContent='';
+ $('#welcomeName').value='';$('#appointmentTitle').value='';$('#appointmentDate').value='';$('#appointmentTime').value='';$('#appointmentDialog').close();
 }
 if(globalThis.MyLifeAuth){
  authController=globalThis.MyLifeAuth.createAuthController({

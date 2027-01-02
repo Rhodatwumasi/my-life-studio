@@ -120,6 +120,9 @@ test('configuration accepts only an HTTPS project URL and a publishable key', ()
   assert.ok(fixture.elements.get('#authUnavailable').textContent.includes('not set up yet'));
   assert.ok(fixture.elements.get('#plannerApp').classList.contains('hidden'));
   assert.equal(fixture.calls.length, 0);
+  fixture.links.find((link) => link.dataset.authMode === 'signup').dispatch('click');
+  assert.equal(fixture.elements.get('#authTitle').textContent, 'Create your account');
+  assert.equal(fixture.forms.signup.classList.contains('hidden'), false);
 });
 
 test('registration requests verified email, records a display name, and uses PKCE sessions', async () => {
@@ -174,8 +177,9 @@ test('login, recovery email, password confirmation, and logout call Supabase Aut
   assert.deepEqual(fixture.calls.find(([name]) => name === 'updateUser')[1], {
     password: 'new-lovely-pass-1',
   });
-  await fixture.elements.get('#logoutBtn').dispatch('click');
   assert.deepEqual(fixture.calls.find(([name]) => name === 'signOut')[1], { scope: 'local' });
+  await fixture.elements.get('#logoutBtn').dispatch('click');
+  assert.equal(fixture.calls.filter(([name]) => name === 'signOut').length, 2);
 });
 
 test('authenticated planner is revealed only after account data loads; sign-out clears it', async () => {
@@ -224,6 +228,54 @@ test('switching accounts hides the previous planner while the next account loads
   assert.equal(fixture.elements.get('#plannerApp').classList.contains('hidden'), false);
 });
 
+test('a late error from an earlier account cannot replace the current sign-in state', async () => {
+  let rejectFirst;
+  const fixture = createFixture({
+    onSignedIn: async (user) => {
+      if (user.id === 'first-account') {
+        await new Promise((_, reject) => { rejectFirst = reject; });
+      }
+    },
+  });
+  fixture.controller.initialize();
+  fixture.authStateListener()('SIGNED_IN', { user: { id: 'first-account' } });
+  await settle();
+  fixture.authStateListener()('SIGNED_IN', { user: { id: 'second-account' } });
+  await settle();
+  await settle();
+  assert.equal(fixture.elements.get('#plannerApp').classList.contains('hidden'), false);
+  rejectFirst(new Error('late first-account error'));
+  await settle();
+  assert.equal(fixture.elements.get('#plannerApp').classList.contains('hidden'), false);
+  assert.notEqual(fixture.elements.get('#authMessage').textContent, 'late first-account error');
+});
+
+test('expired sessions return to sign-in and show a useful status', async () => {
+  const fixture = createFixture({ onSignedIn: async () => {} });
+  fixture.controller.initialize();
+  fixture.authStateListener()('SIGNED_IN', { user: { id: 'expired-user' } });
+  await settle();
+  await settle();
+  fixture.authStateListener()('SIGNED_OUT', null);
+  await settle();
+  assert.equal(fixture.elements.get('#plannerApp').classList.contains('hidden'), true);
+  assert.match(fixture.elements.get('#authMessage').textContent, /session ended/i);
+  assert.equal(fixture.elements.get('#authMessage').dataset.state, 'error');
+});
+
+test('password recovery sessions open reset mode without revealing the planner', async () => {
+  let cleared = 0;
+  const fixture = createFixture({ onSignedOut: () => { cleared += 1; } });
+  fixture.controller.initialize();
+  fixture.authStateListener()('PASSWORD_RECOVERY', { user: { id: 'reset-user' } });
+  await settle();
+  assert.equal(fixture.forms.reset.classList.contains('hidden'), false);
+  assert.match(fixture.elements.get('#authTitle').textContent, /new password/i);
+  assert.match(fixture.elements.get('#authMessage').textContent, /reset link is ready/i);
+  assert.equal(fixture.elements.get('#plannerApp').classList.contains('hidden'), true);
+  assert.equal(cleared, 1);
+});
+
 test('authentication errors are translated into useful, non-technical messages', () => {
   assert.match(authErrorMessage(new Error('Invalid login credentials')), /do not match/);
   assert.match(authErrorMessage(new Error('Email not confirmed')), /verify your email/);
@@ -237,6 +289,7 @@ test('root and GitHub Pages authentication files and setup instructions stay syn
     ['lib/auth.js', 'docs/lib/auth.js'],
     ['supabase-config.js', 'docs/supabase-config.js'],
     ['PHASE-3-2-AUTHENTICATION.md', 'docs/phase-3-2-authentication.md'],
+    ['PHASE-3-3-AI-ARCHITECTURE.md', 'docs/phase-3-3-ai-architecture.md'],
   ]) {
     assert.equal(
       fs.readFileSync(path.join(ROOT, rootPath), 'utf8'),
