@@ -201,6 +201,69 @@ test('legacy planner data stays with the first account and other accounts get se
   assert.match(persisted.get('ritm-data:second-account'), /Private second-account task/);
 });
 
+test('finance, wellness, faith, journal and planner sections keep their existing controls', () => {
+  const { context } = createApp({
+    transactions: [{ what: 'Groceries', amount: 25, type: 'Expense' }],
+    bible: [{ passage: 'Psalm 23', date: '2027-01-02', thought: 'Comfort' }],
+    journal: [{ title: 'A new beginning', date: '2027-01-02', body: 'Today felt hopeful.' }],
+    events: [{ title: 'Study group', date: '2027-01-03', time: '10:00', type: 'School' }],
+  });
+  const views = JSON.parse(vm.runInContext(`JSON.stringify({
+    finance: finance(), wellness: wellness(), faith: faith(), journal: journal(), planner: planner()
+  })`, context));
+  assert.match(views.finance, /Groceries/);
+  assert.match(views.wellness, /Water tracker/);
+  assert.match(views.faith, /Psalm 23/);
+  assert.match(views.journal, /A new beginning/);
+  assert.match(views.planner, /Study group/);
+});
+
+test('AI data permissions default off and save to the signed-in profile preferences', async () => {
+  const { context } = createApp();
+  const updates = [];
+  context.testClient = {
+    from: (table) => {
+      assert.equal(table, 'profiles');
+      return {
+        update: (changes) => ({
+          eq: async (_column, userId) => {
+            assert.equal(userId, 'test-user');
+            updates.push(changes);
+            return { error: null };
+          },
+        }),
+      };
+    },
+  };
+  vm.runInContext(`authController = { getClient: () => testClient };
+  authProfile = { email: 'person@example.com', preferences: { keepExisting: true } }`, context);
+  const privacyCard = vm.runInContext('aiPrivacySettings()', context);
+  assert.match(privacyCard, /Nothing is sent to an AI provider/);
+  assert.match(privacyCard, /journal entries/);
+  assert.doesNotMatch(privacyCard, /type="checkbox" checked/);
+
+  await vm.runInContext('setAiConsent("journal", true)', context);
+  assert.equal(updates.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(updates[0].preferences)), {
+    keepExisting: true,
+    aiCompanionConsent: { journal: true },
+  });
+});
+
+test('sign-out removes previous account labels and sensitive form contents from the page', () => {
+  const { context, elements } = createApp();
+  vm.runInContext(`data.name='Previous account';activeUserId='previous-user';
+  document.querySelector('#welcomeName').value='Previous account';
+  document.querySelector('#appointmentTitle').value='Private appointment';
+  document.querySelector('#view').textContent='Private journal entry'`, context);
+  vm.runInContext('clearPlannerForSignOut()', context);
+  assert.equal(elements.get('sideName').textContent, 'Your name');
+  assert.equal(elements.get('welcomeName').value, '');
+  assert.equal(elements.get('appointmentTitle').value, '');
+  assert.equal(elements.get('view').textContent, '');
+  assert.equal(vm.runInContext('activeUserId', context), null);
+});
+
 test('active section navigation exposes its current state', () => {
   const { context, elements } = createApp();
   elements.get('sideNav').children = [];

@@ -1,10 +1,22 @@
-const CACHE='my-life-studio-v5';
-const FILES=['./','./index.html','./lib/auth.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
+const CACHE='my-life-studio-v6';
+const FILES=['./','./index.html','./supabase-config.js','./lib/auth.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
+const SUPABASE_SDK_URL='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES.map(path=>new URL(path,self.registration.scope).href))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>(key.startsWith('my-life-studio-')&&key!==CACHE)||key==='ritm-v2').map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{
  const request=event.request;
- if(request.method!=='GET'||new URL(request.url).origin!==self.location.origin)return;
+ if(request.method!=='GET')return;
+ if(request.url===SUPABASE_SDK_URL&&request.destination==='script'){
+  event.respondWith(caches.open(CACHE).then(async cache=>{
+   const cached=await cache.match(request);
+   if(cached)return cached;
+   const response=await fetch(request);
+   if(response.ok||response.type==='opaque')await cache.put(request,response.clone());
+   return response;
+  }));
+  return;
+ }
+ if(new URL(request.url).origin!==self.location.origin)return;
  if(request.mode==='navigate'){
   event.respondWith(fetch(request).then(response=>{
    if(!response.ok)return response;
