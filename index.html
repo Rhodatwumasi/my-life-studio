@@ -49,6 +49,7 @@ input,textarea,select{width:100%;border:1px solid var(--line);border-radius:11px
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .bottomnav{display:none}
 .calendar-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.calendar-head strong{font:500 17px 'Playfair Display';color:var(--wine)}.calendar-nav{display:flex;gap:6px}.calendar-nav button{min-width:36px;min-height:36px;padding:6px 9px}
+.sync-status{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:30px;padding:7px 10px;color:var(--muted);font-size:10px}.sync-status[data-state="synced"]{color:#315b3b;background:#edf5ee}.sync-status[data-state="offline"],.sync-status[data-state="conflicts"]{color:#765a2b;background:#fff4df}.sync-status[data-state="syncing"]{color:var(--wine);background:var(--accent-soft)}.companion-layout{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:620px}.conversation-sidebar{border-right:1px solid var(--line);padding-right:14px}.conversation-list{display:grid;gap:7px;max-height:480px;overflow:auto}.conversation-item{border:1px solid var(--line);background:var(--surface-soft);border-radius:12px;padding:10px;text-align:left;color:var(--ink);font-size:11px}.conversation-item.active{border-color:var(--wine2);background:var(--accent-soft)}.chat-panel{display:grid;grid-template-rows:auto 1fr auto;min-height:620px;padding-left:18px}.chat-messages{overflow:auto;max-height:470px;padding:8px 2px}.chat-message{max-width:min(720px,88%);margin:8px 0;padding:12px 14px;border-radius:16px;font-size:12px;line-height:1.65}.chat-message.user{margin-left:auto;background:var(--wine);color:white}.chat-message.assistant{background:var(--surface-soft);border:1px solid var(--line)}.chat-message small{display:block;margin-top:7px;opacity:.7}.typing{display:inline-flex;gap:4px;padding:12px}.typing i{width:6px;height:6px;border-radius:50%;background:var(--wine2);animation:blink 1s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}@keyframes blink{50%{opacity:.25}}.chat-compose textarea{min-height:72px}.chat-options{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.scope-chip{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:30px;padding:7px 9px;font-size:10px}.suggestions{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}.suggestion{border:1px solid var(--line);border-radius:30px;background:var(--surface);padding:8px 10px;color:var(--wine);font-size:10px}@media(max-width:900px){.companion-layout{grid-template-columns:1fr}.conversation-sidebar{border-right:0;border-bottom:1px solid var(--line);padding:0 0 12px}.conversation-list{display:flex;overflow-x:auto}.conversation-item{min-width:150px}.chat-panel{padding:12px 0 0;min-height:560px}}
 dialog{border:1px solid var(--line);border-radius:20px;padding:22px;width:min(440px,calc(100% - 28px));background:var(--card);color:var(--ink);box-shadow:0 25px 90px #0004}dialog::backdrop{background:#21151bcc}dialog h2{font:500 26px 'Playfair Display';color:var(--wine)}dialog label{display:block;margin:11px 0;font-size:12px;font-weight:700}dialog label input,dialog label select{margin-top:5px}.dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 :focus-visible{outline:3px solid var(--wine2);outline-offset:3px}
 .date{color:var(--ink);min-height:44px}.date:focus-visible,nav button:focus-visible,.bottomnav button:focus-visible{outline-offset:1px}
@@ -58,6 +59,7 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:22px;width:min(44
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./supabase-config.js"></script>
 <script src="./lib/auth.js"></script>
+<script src="./lib/cloud-sync.js"></script>
 </head>
 <body>
 <section id="authScreen" class="auth-screen" aria-labelledby="authTitle">
@@ -101,17 +103,17 @@ dialog{border:1px solid var(--line);border-radius:20px;padding:22px;width:min(44
 <div class="profile"><div class="avatar" id="sideAvatar">🌷</div><div><b id="sideName">Your name</b><small>Becoming, beautifully.</small></div></div>
 <nav id="sideNav" aria-label="Main navigation"></nav><div class="notice">A gentle reminder: progress is still progress, even when it is quiet.</div>
 </aside>
-<main><div class="top"><div><div class="eyebrow">Your personal life collection</div><h1 id="pageTitle">A beautiful new chapter</h1><p id="dateLine"></p></div><div class="top-actions"><button class="btn" id="exportBtn">↧ Backup</button><button class="btn" id="importBtn">↥ Restore</button><button class="btn primary" id="settingsBtn">⚙ Personalise</button><button class="btn hidden" id="logoutBtn" type="button">Sign out</button><input id="restoreFile" type="file" accept="application/json" class="hidden"></div></div>
+<main><div class="top"><div><div class="eyebrow">Your personal life collection</div><h1 id="pageTitle">A beautiful new chapter</h1><p id="dateLine"></p></div><div class="top-actions"><span id="syncStatus" class="sync-status" data-state="offline">● Not connected</span><button class="btn" id="exportBtn">↧ Backup</button><button class="btn" id="importBtn">↥ Restore</button><button class="btn primary" id="settingsBtn">⚙ Personalise</button><button class="btn hidden" id="logoutBtn" type="button">Sign out</button><input id="restoreFile" type="file" accept="application/json" class="hidden"></div></div>
 <div id="storageWarning" class="notice hidden" role="alert"></div><div id="view"></div>
 </main></div>
 <div class="bottomnav hidden" id="bottomNav" role="navigation" aria-label="Application sections"></div>
 <dialog id="appointmentDialog" aria-labelledby="appointmentDialogTitle"><form id="appointmentForm"><h2 id="appointmentDialogTitle">Add appointment</h2><label>Appointment name<input id="appointmentTitle" required maxlength="120" autocomplete="off"></label><label>Date<input id="appointmentDate" type="date" required></label><label>Time<input id="appointmentTime" type="time"></label><label>Type<select id="appointmentType"><option>Personal</option><option>School / clinical</option><option>Church</option><option>Family</option><option>Social</option></select></label><div class="dialog-actions"><button class="btn" type="button" onclick="closeAppointmentForm()">Cancel</button><button class="btn primary" type="submit">Save appointment</button></div></form></dialog>
 <script>
 const sections=[
-['home','⌂','My dashboard'],['planner','▦','Life planner'],['goals','✧','Goals & vision'],['finance','＄','Money matters'],['wellness','♡','Wellness & movement'],['faith','✝','Faith journal'],['meals','♨','Meals & groceries'],['journal','✎','My journal'],['content','◎','Content studio'],['life','❀','Life & little things'],['settings','⚙','Personalise']
+['home','⌂','My dashboard'],['planner','▦','Life planner'],['goals','✧','Goals & vision'],['finance','＄','Money matters'],['wellness','♡','Wellness & movement'],['faith','✝','Faith journal'],['meals','♨','Meals & groceries'],['journal','✎','My journal'],['companion','✦','AI Companion'],['content','◎','Content studio'],['life','❀','Life & little things'],['settings','⚙','Personalise']
 ];
 const stickers=['🌷','🎀','🦢','🕯️','💌','✨','🤍','🩰','🪞','💐','🦋','🌸','🍓','🍒','🧸','☁️','🌙','⭐','💫','🪷','📚','✍️','🖊️','📌','📎','🗓️','📅','⏰','☑️','❗','💡','🎯','🏆','🎓','🩺','💻','📖','🙏','✝️','🕊️','💗','💖','💞','💎','👑','👜','👗','👠','💄','🧴','🧖🏽‍♀️','💅','🛍️','🎁','💳','💰','🏦','📈','🧾','🥑','🍇','🍉','🍍','🥗','🥣','🍲','🍛','🥤','💧','🏋️‍♀️','🧘🏽‍♀️','🚶🏽‍♀️','🧘','🌿','🌱','🌳','🏡','🧹','🧺','🛏️','🧳','✈️','🌍','📍','🎧','🎬','📸','🎤','🎨','🎉','🎂','❤️','🫶','🌈','☀️','🌻','📝','🔖','📦','💬'];
-const defaults={name:'Your name',avatar:'🌷',tasks:[],events:[],goals:[],prayers:[],bible:[],journal:[],posts:[],transactions:[],water:0,waterDate:'',meals:[],theme:'rose',customGreeting:'',weight:'',habits:[],shopping:[],wishlist:[],books:[],notes:[],settings:{modules:['planner','goals','finance','wellness','meals','journal','content','life'],setupComplete:false}};
+const defaults={name:'Your name',avatar:'🌷',tasks:[],events:[],goals:[],prayers:[],bible:[],journal:[],posts:[],transactions:[],water:0,waterDate:'',meals:[],theme:'rose',customGreeting:'',weight:'',habits:[],shopping:[],wishlist:[],books:[],notes:[],settings:{modules:['planner','goals','finance','wellness','meals','journal','companion','content','life'],setupComplete:false}};
 const STORAGE_KEY='ritm-data',STORAGE_OWNER_KEY='ritm-data-owner',WELLNESS_HABITS=['Morning movement','Evening movement','Stretching','Walk'];
 const arrayFields=['tasks','events','goals','prayers','bible','journal','posts','transactions','meals','habits','shopping','wishlist','books','notes'];
 const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
@@ -182,12 +184,13 @@ let storageReadError=false,data=normalizeData(defaults),activeUserId=null,active
 let savedSnapshot=JSON.stringify(data);
 let current='home';
 let calendarCursor=new Date(new Date().getFullYear(),new Date().getMonth(),1),appointmentEditingIndex=-1;
+let cloudSyncTimer=null,cloudSyncInFlight=false;
 const $=s=>document.querySelector(s);
 function save(){
  const rollback=()=>{data=JSON.parse(savedSnapshot)};
  if(!activeUserId){toast('Sign in before saving planner changes.');return false}
  if(storageReadError){rollback();toast('Saved data could not be read. Restore a valid backup before saving.');return false}
- try{const serialized=JSON.stringify(data);localStorage.setItem(activeDataStorageKey,serialized);savedSnapshot=serialized;return true}
+ try{const serialized=JSON.stringify(data);localStorage.setItem(activeDataStorageKey,serialized);savedSnapshot=serialized;queueCloudSync();return true}
  catch(error){rollback();console.error('Could not save planner data.',error);toast('Unable to save. Your last saved data was kept; please free browser storage and try again.');return false}
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -250,13 +253,83 @@ const AI_CONSENT_CATEGORIES=[
  ['journal','Private journal entries'],
 ];
 let pendingAIConsent={},aiConsentQueue=Promise.resolve();
-function aiPrivacySettings(){const consent=authProfile?.preferences?.aiCompanionConsent||{};return card('Future AI Companion privacy','Choose what the future assistant may read. Nothing is sent to an AI provider by these settings.',`<p class="notice">These choices only save your privacy preferences. The AI Companion is not active. If enabled in a future release, every request will require confirmation before your message or any selected records are sent to the configured provider.</p>${AI_CONSENT_CATEGORIES.map(([key,label])=>`<label class="item"><input class="check" type="checkbox" ${consent[key]===true?'checked':''} onchange="setAiConsent('${key}',this.checked)"><span class="grow">${label}</span></label>`).join('')}<p class="muted">Finance, wellness, faith and journal information are optional and off until you turn them on. You can change these choices at any time.</p>`,'full')}
+let aiConversations=[],activeConversationId=null,aiTyping=false;
+function aiConversationKey(){return `ritm-ai-conversations:${activeUserId||'signed-out'}`}
+function loadAIConversations(){
+try{
+ const saved=JSON.parse(localStorage.getItem(aiConversationKey())||'[]');
+ aiConversations=Array.isArray(saved)?saved:[];
+}catch(error){console.error('Could not read companion conversations.',error);aiConversations=[]}
+if(!aiConversations.length)newAIConversation(false);
+if(!aiConversations.some(c=>c.id===activeConversationId))activeConversationId=aiConversations[0]?.id||null;
+}
+function saveAIConversations(){
+if(!activeUserId)return;
+localStorage.setItem(aiConversationKey(),JSON.stringify(aiConversations));
+}
+function newAIConversation(renderAfter=true){
+const id=globalThis.crypto?.randomUUID?.()||`${Date.now()}-`.padEnd(36,'0');
+const conversation={id,title:'New conversation',messages:[]};
+aiConversations.unshift(conversation);activeConversationId=conversation.id;saveAIConversations();
+if(renderAfter)render();
+}
+function deleteAIConversation(){
+aiConversations=aiConversations.filter(c=>c.id!==activeConversationId);
+activeConversationId=aiConversations[0]?.id||null;
+if(!activeConversationId)newAIConversation(false);
+saveAIConversations();render();
+}
+function activeAIConversation(){return aiConversations.find(c=>c.id===activeConversationId)}
+function setAIConversation(id){activeConversationId=id;render()}
+async function persistAIConversationCloud(){
+const client=authController?.getClient?.();const conversation=activeAIConversation();
+if(!client||!conversation||!activeUserId)return;
+const payload={title:conversation.title,messages:conversation.messages};
+const {error}=await client.from('ai_conversations').upsert({...payload,id:conversation.id,user_id:activeUserId},{onConflict:'id'});
+if(error)console.error('Could not save companion conversation to the cloud.',error);
+}
+async function sendAIMessage(){
+const input=$('#companionMessage'),message=input?.value.trim();
+if(!message)return;
+const consent=authProfile?.preferences?.aiCompanionConsent||{};
+const scopes=AI_CONSENT_CATEGORIES.map(([key])=>key).filter(key=>consent[key]===true&&$(`.scope-${key}`)?.checked);
+const confirmed=$('#confirmProviderProcessing')?.checked===true;
+if(!confirmed){toast('Confirm that this message may be processed by the configured AI provider.');return}
+const client=authController?.getClient?.();
+if(!client){toast('Sign in before using the AI Companion.');return}
+const conversation=activeAIConversation();if(!conversation)return;
+conversation.messages.push({role:'user',content:message,at:new Date().toISOString()});
+if(conversation.title==='New conversation')conversation.title=message.slice(0,36)+(message.length>36?'…':'');
+input.value='';aiTyping=true;saveAIConversations();render();
+try{
+ const {data,error}=await client.functions.invoke('ai-companion',{
+  body:{message,dataScopes:scopes,confirmProviderProcessing:true}
+ });
+ if(error)throw error;
+ if(!data?.reply)throw new Error('The assistant returned no response.');
+ conversation.messages.push({role:'assistant',content:data.reply,at:new Date().toISOString(),suggestion:true});
+}catch(error){
+ console.error('AI Companion request failed.',error);
+ conversation.messages.push({role:'assistant',content:'The private assistant is unavailable or not configured. No planner changes were made. Please try again later.',at:new Date().toISOString(),error:true});
+}finally{
+ aiTyping=false;saveAIConversations();persistAIConversationCloud();render();
+}
+}
+function useAIProposal(text){const input=$('#companionMessage');if(input){input.value=text;input.focus()}}
+function aiCompanion(){
+loadAIConversations();
+const conversation=activeAIConversation();
+const consent=authProfile?.preferences?.aiCompanionConsent||{};
+const suggestions=['Help me plan tomorrow','Break down my next assignment','Review my priorities','Create a simple weekly routine','Plan a faith reflection','Brainstorm healthy meal ideas'];
+return `${title('AI Companion','A premium personal assistant for plans, reflection and everyday decisions.') }<div class="card companion-layout"><aside class="conversation-sidebar"><button class="btn primary" style="width:100%" onclick="newAIConversation()">＋ New conversation</button><div class="conversation-list" style="margin-top:10px">${aiConversations.map(c=>`<button type="button" class="conversation-item ${c.id===activeConversationId?'active':''}" onclick="setAIConversation('${esc(c.id)}')">${esc(c.title)}</button>`).join('')}</div></aside><section class="chat-panel"><div><div class="suggestions">${suggestions.map(p=>`<button type="button" class="suggestion" onclick="useAIProposal(${JSON.stringify(p).replace(/"/g,'&quot;')})">${esc(p)}</button>`).join('')}</div><div class="chat-options">${AI_CONSENT_CATEGORIES.map(([key,label])=>`<label class="scope-chip ${consent[key]!==true?'muted':''}"><input class="check scope-${key}" type="checkbox" ${consent[key]===true?'checked':''} ${consent[key]!==true?'disabled':''}>${esc(label)}</label>`).join('')}</div></div><div class="chat-messages" id="chatMessages">${conversation?.messages.map(m=>`<div class="chat-message ${m.role==='user'?'user':'assistant'}">${esc(m.content)}${m.suggestion?'<small>Suggestion — no planner action was taken.</small>':''}${m.error?'<small>Provider or configuration error.</small>':''}</div>`).join('')||'<p class="muted">Start with a question or choose a suggested prompt. Your selected planner categories are only shared after saved consent and confirmation.</p>'}${aiTyping?'<div class="chat-message assistant typing" aria-label="AI Companion is typing"><i></i><i></i><i></i></div>':''}</div><div class="chat-compose"><label class="item"><input id="confirmProviderProcessing" class="check" type="checkbox"><span class="grow">Allow this message and my checked categories to be processed by the configured AI provider</span></label><textarea id="companionMessage" placeholder="Ask about your plans, routines or next steps…"></textarea><div class="row" style="margin-top:8px"><button class="btn" type="button" onclick="deleteAIConversation()">Clear conversation</button><button class="btn primary" type="button" onclick="sendAIMessage()">Send</button></div></div></section></div>`;
+}
+function aiPrivacySettings(){const consent=authProfile?.preferences?.aiCompanionConsent||{};return card('AI Companion privacy','Choose which categories the assistant may receive.',`<p class="notice">Nothing is sent to an AI provider until you enable a category and confirm each message. The companion never changes planner data automatically; every response is marked as a suggestion only.</p>${AI_CONSENT_CATEGORIES.map(([key,label])=>`<label class="item"><input class="check" type="checkbox" ${consent[key]===true?'checked':''} onchange="setAiConsent('${key}',this.checked)"><span class="grow">${label}</span></label>`).join('')}<p class="muted">Every category starts off. The configured provider will be contacted only by the secure server-side function.</p>`,'full')}
 function settings(){const avatars=['🌷','🦢','🎀','🦋','👑','🌸','🐈','🐰'];if(data.avatar&&!avatars.includes(data.avatar))avatars.unshift(data.avatar);return `${title('Personalise your planner','Make this space feel like yours.') }<div class="grid">${card('Your account',`Signed in as ${esc(authProfile?.email||'')}. Your profile is private to your account.`,`<div class="form"><input id="setName" value="${esc(data.name)}" placeholder="Display name"><select id="setAvatar">${avatars.map(avatar=>`<option value="${esc(avatar)}" ${avatar===data.avatar?'selected':''}>${esc(avatar)}</option>`).join('')}</select><button class="btn primary wide" onclick="savePersonalDetails()">Save profile</button></div>`,'half')}
 ${card('Choose your palette','Switch the mood of your planner.',`<div class="tabs"><button type="button" class="tab ${data.theme==='rose'?'active':''}" aria-pressed="${data.theme==='rose'}" onclick="setTheme('rose')">Rose luxury</button><button type="button" class="tab ${data.theme==='burgundy'?'active':''}" aria-pressed="${data.theme==='burgundy'}" onclick="setTheme('burgundy')">Burgundy</button><button type="button" class="tab ${data.theme==='forest'?'active':''}" aria-pressed="${data.theme==='forest'}" onclick="setTheme('forest')">Forest</button><button type="button" class="tab ${data.theme==='cream'?'active':''}" aria-pressed="${data.theme==='cream'}" onclick="setTheme('cream')">Cream</button><button type="button" class="tab ${data.theme==='pink'?'active':''}" aria-pressed="${data.theme==='pink'}" onclick="setTheme('pink')">Powder pink</button></div><p class="muted">More patterns, photo backgrounds and font choices can be added in a later design pass.</p>`,'half')}
-${card('Choose your spaces','Turn the sections you want on or off. Faith features are optional.',`${[['planner','Life planning'],['goals','Goals & vision'],['finance','Money management'],['wellness','Health & movement'],['faith','Christian faith journal'],['meals','Meals & groceries'],['journal','Journaling & stickers'],['content','Content creation'],['life','Personal life lists']].map(([id,label])=>`<label class="item"><input class="check" type="checkbox" ${((data.settings.modules||[]).includes(id))?'checked':''} onchange="toggleModule('${id}',this.checked)"><span class="grow">${label}</span></label>`).join('')}<p class="muted">Your choices only affect your own planner on this device.</p>`,'half')}
-${card('Privacy, backup & installation','Understand where your information lives.',`<div class="notice"><b>Current build:</b> information is saved in this browser on this device using local storage. It is not an individual cloud account, encrypted cloud vault or automatic cloud backup. Anyone with access to this browser profile may be able to access it. Avoid storing highly sensitive information.</div><p class="muted">Use Backup regularly to download a JSON copy. Restore imports that copy into this browser.</p><button class="btn" onclick="exportData()">Download backup</button><p class="muted" style="margin-top:12px">Install: open the hosted site in Safari/Chrome, use Share or browser menu, then choose “Add to Home Screen” when available. PWA installation needs hosting over HTTPS.</p>`,'full')}
+${card('Choose your spaces','Turn the sections you want on or off. Faith features are optional.',`${[['planner','Life planning'],['goals','Goals & vision'],['finance','Money management'],['wellness','Health & movement'],['faith','Christian faith journal'],['meals','Meals & groceries'],['journal','Journaling & stickers'],['companion','AI Companion'],['content','Content creation'],['life','Personal life lists']].map(([id,label])=>`<label class="item"><input class="check" type="checkbox" ${((data.settings.modules||[]).includes(id))?'checked':''} onchange="toggleModule('${id}',this.checked)"><span class="grow">${label}</span></label>`).join('')}<p class="muted">Your choices only affect your own planner on this device.</p>`,'half')}
+${card('Privacy, backup & cloud sync','Understand where your information lives.',`<div id="syncDetails" class="notice"><b>Cloud sync:</b> Your local copy remains available. Changes are sent only to your authenticated Supabase account when configured. Unresolved conflicts are retained for review and are never silently replaced.</div><p class="muted">Use Backup to export a JSON copy. Restore imports that copy into this account.</p><button class="btn" onclick="exportData()">Download backup</button><p class="muted" style="margin-top:12px">Install: open the hosted site in Safari/Chrome, use Share or browser menu, then choose “Add to Home Screen” when available. PWA installation needs hosting over HTTPS.</p>`,'full')}
 ${aiPrivacySettings()}</div>`}
-function render(){let map={home:dashboard,planner,goals,finance,wellness,faith,meals,journal,content,life,settings};$('#view').innerHTML=(map[current]||dashboard)();$('#pageTitle').textContent=current==='home'?'A beautiful new chapter':sections.find(x=>x[0]===current)[2];$('#dateLine').textContent=dateText();$('#sideName').textContent=data.name;$('#sideAvatar').textContent=data.avatar;let warning=$('#storageWarning');warning.classList.toggle('hidden',!storageReadError);warning.textContent=storageReadError?'Saved planner data could not be read. Restore a valid backup before making changes; the unread data has been left untouched.':'';labelFormControls();let vf=$('#visionFile');if(vf)vf.onchange=async()=>{let f=vf.files[0];if(!f)return;try{const url=await compressVisionImage(f);data.settings.vision=url;if(save())render()}catch(error){console.error('Could not prepare vision-board image.',error);toast(error.message||'The image could not be saved. Please try a smaller image.');vf.value=''}};if(current==='goals'&&data.settings.vision)$('#visionPreview').innerHTML=`<img class="photo" alt="Saved vision-board image" src="${esc(data.settings.vision)}"><button class="btn" type="button" onclick="removeVisionImage()">Remove image</button>`;applyTheme()}
+function render(){let map={home:dashboard,planner,goals,finance,wellness,faith,meals,journal,companion:aiCompanion,content,life,settings};$('#view').innerHTML=(map[current]||dashboard)();$('#pageTitle').textContent=current==='home'?'A beautiful new chapter':sections.find(x=>x[0]===current)[2];$('#dateLine').textContent=dateText();$('#sideName').textContent=data.name;$('#sideAvatar').textContent=data.avatar;let warning=$('#storageWarning');warning.classList.toggle('hidden',!storageReadError);warning.textContent=storageReadError?'Saved planner data could not be read. Restore a valid backup before making changes; the unread data has been left untouched.':'';labelFormControls();let vf=$('#visionFile');if(vf)vf.onchange=async()=>{let f=vf.files[0];if(!f)return;try{const url=await compressVisionImage(f);let savedVision=url;const client=authController?.getClient?.();if(activeUserId&&client&&globalThis.MyLifeCloudSync){const response=await fetch(url);savedVision=await MyLifeCloudSync.uploadPrivateVisionBoard({client,userId:activeUserId,file:await response.blob()})}data.settings.vision=savedVision;if(save())render()}catch(error){console.error('Could not prepare vision-board image.',error);toast(error.message||'The image could not be saved. Please try a smaller image.');vf.value=''}};if(current==='goals'&&data.settings.vision)$('#visionPreview').innerHTML=`<div class="notice">Private vision-board image saved${data.settings.vision.startsWith('vision')||data.settings.vision.includes('/')?' to your account':''}. The image is not shared publicly.</div><button class="btn" type="button" onclick="removeVisionImage()">Remove image</button>`;applyTheme()}
 function labelFormControls(){let generatedId=0;document.querySelectorAll('#view input,#view textarea,#view select').forEach(field=>{if(field.labels?.length||field.getAttribute('aria-label'))return;if(!field.id)field.id=`planner-control-${generatedId++}`;const context=field.closest('.item')?.querySelector('.grow')?.textContent.trim(),labelText=field.getAttribute('placeholder')||(context?`Complete ${context}`:field.id.replace(/([A-Z])/g,' $1').replace(/^./,x=>x.toUpperCase()));const label=document.createElement('label');label.className='sr-only';label.htmlFor=field.id;label.textContent=labelText;field.parentElement.insertBefore(label,field)});document.querySelectorAll('#view button:not([aria-label])').forEach(button=>{if(button.textContent.trim()==='×')button.setAttribute('aria-label','Delete item')})}
 function addTask(){let t=$('#taskText').value.trim();if(!t)return;data.tasks.push({text:t,when:$('#taskWhen').value,cat:$('#taskCat').value,done:false});save();render()}
 function toggleTask(i){data.tasks[i].done=!data.tasks[i].done;save();render()}
@@ -368,6 +441,69 @@ async function setAiConsent(category,allowed){
  try{await update;render();toast('Privacy preference saved')}
  catch(error){console.error('Could not save AI privacy preference.',error);render();toast('Your privacy preference could not be saved. Please try again.')}
 }
+function setSyncStatus(state,pending=false,conflictCount=0){
+ const element=$('#syncStatus');if(!element)return;
+ if(element.dataset)element.dataset.state=state;
+ const labels={offline:'● Offline — local copy kept',syncing:'● Syncing securely',synced:'● Synced',conflicts:'● Conflicts need review',error:'● Sync paused'};
+ element.textContent=pending===false&&state==='synced'?labels.synced:(labels[state]||labels.error)+(conflictCount?` (${conflictCount})`:'');
+}
+async function runCloudSync(){
+ if(!activeUserId||!authController?.getClient||!globalThis.MyLifeCloudSync)return;
+ if(cloudSyncInFlight)return;
+ cloudSyncInFlight=true;
+ const client=authController.getClient();
+ try{
+  const result=await MyLifeCloudSync.runSync({client,userId:activeUserId,localData:data,onStatus:status=>{
+   setSyncStatus(status.state,status.pending,status.conflictCount||0);
+  }});
+  if(result.state==='synced'||result.state==='conflicts'){
+   data=result.data;savedSnapshot=JSON.stringify(data);localStorage.setItem(activeDataStorageKey,savedSnapshot);
+   if(result.conflicts.length)toast('Cloud and local edits differ. Both copies were kept for review; cloud data was not overwritten.');
+  }
+ }catch(error){
+  console.error('Cloud sync failed.',error);setSyncStatus('error',true);
+ }finally{cloudSyncInFlight=false}
+}
+function queueCloudSync(){
+ if(!activeUserId||!navigator.onLine)return;
+ setSyncStatus('syncing',true);
+ clearTimeout(cloudSyncTimer);cloudSyncTimer=setTimeout(runCloudSync,700);
+}
+async function migrateLegacySourceIfNeeded(user,client){
+ const migration=localStorage.getItem('ritm-supabase-migration-v1:'+user.id);
+ if(!migration)return;
+ const source=localStorage.getItem(STORAGE_KEY);if(!source)return;
+ let sourceData;
+ try{sourceData=JSON.parse(source)}catch(error){return}
+ const {data:existing}=await client.from('legacy_migrations').select('id,status').eq('user_id',user.id).maybeSingle();
+ if(existing)return;
+ const {data:cloudRows,error:cloudError}=await client.from('planner_records').select('id').eq('user_id',user.id).limit(1);
+ if(cloudError||cloudRows?.length)return;
+ let visionPath=null;
+ const vision=sourceData?.settings?.vision;
+ if(typeof vision==='string'&&vision.startsWith('data:image/')){
+  try{
+   const response=await fetch(vision);const blob=await response.blob();
+   visionPath=await MyLifeCloudSync.uploadPrivateVisionBoard({client,userId:user.id,file:blob});
+   sourceData={...sourceData,settings:{...sourceData.settings,vision:'data:image/private'}}
+  }catch(error){throw new Error('The private vision-board image could not be uploaded. Migration was left pending.')}
+ }
+ await MyLifeCloudSync.migrateLegacyData({client,userId:user.id,sourceData,migrationId:migration,storage:localStorage,visionPath});
+}
+async function loadCloudAIConversations(client){
+ if(!activeUserId)return;
+ const {data,error}=await client.from('ai_conversations').select('id,title,messages,updated_at').eq('user_id',activeUserId).order('updated_at',{ascending:false}).limit(50);
+ if(error){console.error('Could not load cloud companion conversations.',error);return}
+ const local=JSON.parse(localStorage.getItem(aiConversationKey())||'[]');
+ const byId=new Map(Array.isArray(local)?local.map(conversation=>[conversation.id,conversation]):[]);
+ for(const conversation of data||[]){
+  if(!byId.has(conversation.id))byId.set(conversation.id,{id:conversation.id,title:conversation.title,messages:conversation.messages||[]});
+ }
+ aiConversations=[...byId.values()];
+ if(!aiConversations.length)newAIConversation(false);
+ if(!aiConversations.some(conversation=>conversation.id===activeConversationId))activeConversationId=aiConversations[0]?.id||null;
+ saveAIConversations();
+}
 async function activatePlannerForUser(user,client,isCurrent=()=>true){
  const {data:profile,error}=await client.from('profiles').select('id,display_name,avatar,theme,preferences').eq('id',user.id).single();
  if(error)throw new Error('Your account profile could not be loaded. Please try again.');
@@ -376,6 +512,9 @@ async function activatePlannerForUser(user,client,isCurrent=()=>true){
  const owner=localStorage.getItem(STORAGE_OWNER_KEY);
  activeDataStorageKey=owner===null||owner===user.id?STORAGE_KEY:`${STORAGE_KEY}:${user.id}`;
  if(owner===null)localStorage.setItem(STORAGE_OWNER_KEY,user.id);
+ if(owner===null&&localStorage.getItem(STORAGE_KEY)&&!localStorage.getItem('ritm-supabase-migration-v1:'+user.id)){
+  const id=globalThis.crypto?.randomUUID?.();if(id)localStorage.setItem('ritm-supabase-migration-v1:'+user.id,id);
+ }
  const stored=localStorage.getItem(activeDataStorageKey);
  storageReadError=false;
  try{data=stored===null?normalizeData(defaults):normalizeData(JSON.parse(stored))}
@@ -396,15 +535,26 @@ async function activatePlannerForUser(user,client,isCurrent=()=>true){
  data.avatar=authProfile.avatar||data.avatar;
  data.theme=authProfile.theme||data.theme;
  current='home';nav();render();
+ try{
+  await migrateLegacySourceIfNeeded(user,client);
+  await runCloudSync();
+  await loadCloudAIConversations(client);
+ }catch(error){
+  console.error('Cloud migration or sync could not complete.',error);
+  setSyncStatus('error',true);
+  toast('Your local data is safe. Cloud migration/sync needs another attempt.');
+ }
  if(!data.settings.setupComplete){$('#welcomeName').value=data.name==='Your name'?'':data.name;$('#welcomeSetup').classList.remove('hidden');$('#welcomeName').focus()}
 }
 function clearPlannerForSignOut(){
  activeUserId=null;authProfile=null;data=normalizeData(defaults);savedSnapshot=JSON.stringify(data);storageReadError=false;
  pendingAIConsent={};aiConsentQueue=Promise.resolve();
+ aiConversations=[];activeConversationId=null;aiTyping=false;setSyncStatus('offline',false);
  $('#view').textContent='';$('#sideNav').innerHTML='';$('#bottomNav').innerHTML='';$('#welcomeSetup').classList.add('hidden');
  $('#sideName').textContent='Your name';$('#sideAvatar').textContent='🌷';$('#pageTitle').textContent='A beautiful new chapter';$('#dateLine').textContent='';
  $('#welcomeName').value='';$('#appointmentTitle').value='';$('#appointmentDate').value='';$('#appointmentTime').value='';$('#appointmentDialog').close();
 }
+if(typeof window!=='undefined'){window.addEventListener('online',()=>{if(activeUserId)queueCloudSync();else setSyncStatus('offline',false)});window.addEventListener('offline',()=>setSyncStatus('offline',true))}
 if(globalThis.MyLifeAuth){
  authController=globalThis.MyLifeAuth.createAuthController({
   supabaseLibrary:globalThis.supabase,
@@ -418,7 +568,7 @@ if(globalThis.MyLifeAuth){
 }
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(error=>console.error('Service worker registration failed.',error));
 </script>
-<div id="welcomeSetup" class="setupback hidden" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle"><section class="setupbox"><div class="eyebrow">Welcome to My Life Studio</div><h2 id="welcomeTitle">Make this space yours ✧</h2><p class="muted">Every person gets their own name, theme and chosen sections. You can change everything later.</p><label>Your display name<input id="welcomeName" placeholder="What should we call you?"></label><label>Choose a greeting<select id="welcomeGreeting"><option value="wonderful lady">Wonderful lady</option><option value="friend">Friend</option><option value="beautiful soul">Beautiful soul</option><option value="boss">Boss</option><option value="">Just my name</option></select></label><label>Choose your starting look<select id="welcomeTheme"><option value="rose">Rose luxury</option><option value="burgundy">Burgundy elegance</option><option value="forest">Soft forest</option><option value="cream">Warm cream</option><option value="pink">Powder pink</option></select></label><p class="setup-label">Which spaces would you like?</p><div class="setupchoices"><label class="item"><input class="check welcome-module" type="checkbox" value="planner" checked><span class="grow">Life planning</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="goals" checked><span class="grow">Goals & vision</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="finance" checked><span class="grow">Money management</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="wellness" checked><span class="grow">Health & movement</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="faith" ><span class="grow">Christian faith journal</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="meals" checked><span class="grow">Meals & groceries</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="journal" checked><span class="grow">Journaling & stickers</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="content" checked><span class="grow">Content creation</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="life" checked><span class="grow">Personal life lists</span></label></div><button class="btn primary setupsave" onclick="finishSetup()">Create my planner ✨</button><small class="muted">You can update these choices any time in Personalise.</small></section></div>
+<div id="welcomeSetup" class="setupback hidden" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle"><section class="setupbox"><div class="eyebrow">Welcome to My Life Studio</div><h2 id="welcomeTitle">Make this space yours ✧</h2><p class="muted">Every person gets their own name, theme and chosen sections. You can change everything later.</p><label>Your display name<input id="welcomeName" placeholder="What should we call you?"></label><label>Choose a greeting<select id="welcomeGreeting"><option value="wonderful lady">Wonderful lady</option><option value="friend">Friend</option><option value="beautiful soul">Beautiful soul</option><option value="boss">Boss</option><option value="">Just my name</option></select></label><label>Choose your starting look<select id="welcomeTheme"><option value="rose">Rose luxury</option><option value="burgundy">Burgundy elegance</option><option value="forest">Soft forest</option><option value="cream">Warm cream</option><option value="pink">Powder pink</option></select></label><p class="setup-label">Which spaces would you like?</p><div class="setupchoices"><label class="item"><input class="check welcome-module" type="checkbox" value="planner" checked><span class="grow">Life planning</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="goals" checked><span class="grow">Goals & vision</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="finance" checked><span class="grow">Money management</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="wellness" checked><span class="grow">Health & movement</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="faith" ><span class="grow">Christian faith journal</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="meals" checked><span class="grow">Meals & groceries</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="journal" checked><span class="grow">Journaling & stickers</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="companion" checked><span class="grow">AI Companion</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="content" checked><span class="grow">Content creation</span></label><label class="item"><input class="check welcome-module" type="checkbox" value="life" checked><span class="grow">Personal life lists</span></label></div><button class="btn primary setupsave" onclick="finishSetup()">Create my planner ✨</button><small class="muted">You can update these choices any time in Personalise.</small></section></div>
 <style>.setupback{position:fixed;inset:0;background:#21151bcc;z-index:100;display:grid;place-items:center;padding:14px;overflow:auto}.setupbox{background:var(--surface);width:min(570px,100%);max-height:95vh;overflow:auto;border-radius:24px;padding:25px;box-shadow:0 25px 90px #0004}.setupbox h2{font:500 30px 'Playfair Display';color:var(--wine);margin:8px 0}.setupbox>label{display:block;font-size:11px;font-weight:700;margin:13px 0;color:var(--ink)}.setupbox input,.setupbox select{margin-top:6px}.setup-label{font-size:11px;font-weight:700;margin:18px 0 8px}.setupchoices{display:grid;grid-template-columns:1fr 1fr;gap:7px}.setupsave{width:100%;margin:18px 0 9px;padding:14px}@media(max-width:480px){.setupbox{padding:19px}.setupchoices{grid-template-columns:1fr}}</style>
 <script>
 function toggleModule(id,on){data.settings.modules=data.settings.modules||[];data.settings.modules=data.settings.modules.filter(x=>x!==id);if(on)data.settings.modules.push(id);if(current===id&&!on)current='home';save();nav();render()}

@@ -1,5 +1,5 @@
-const CACHE='my-life-studio-v6';
-const FILES=['./','./index.html','./supabase-config.js','./lib/auth.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
+const CACHE='my-life-studio-v7';
+const FILES=['./','./index.html','./supabase-config.js','./lib/auth.js','./lib/cloud-sync.js','./manifest.webmanifest','./icon.svg','./icon-192.png','./icon-512.png'];
 const SUPABASE_SDK_URL='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES.map(path=>new URL(path,self.registration.scope).href))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>(key.startsWith('my-life-studio-')&&key!==CACHE)||key==='ritm-v2').map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
