@@ -48,38 +48,34 @@ function createHarness({
       },
       from(table) {
         calls.db.push(['from', table]);
-        return {
+        const query = {
           select(columns) {
             calls.db.push(['select', columns]);
-            return {
-              eq(column, value) {
-                calls.db.push(['eq', column, value]);
-                return {
-                  single: async () => ({ data: { preferences }, error: null }),
-                  in: (inColumn, values) => {
-                    calls.db.push(['in', inColumn, values]);
-                    return {
-                      order: (orderColumn) => {
-                        calls.db.push(['order', orderColumn]);
-                        return {
-                          order: (secondOrderColumn) => {
-                            calls.db.push(['order', secondOrderColumn]);
-                            return {
-                              limit: async (limit) => {
-                                calls.db.push(['limit', limit]);
-                                        return { data: records.filter((record) => values.includes(record.collection)), error: null };
-                              },
-                            };
-                          },
-                        };
-                      },
-                    };
-                  },
-                };
-              },
-            };
+            return query;
+          },
+          eq(column, value) {
+            calls.db.push(['eq', column, value]);
+            if (column === 'is_deleted') query.excludeDeleted = value === false;
+            return query;
+          },
+          single: async () => ({ data: { preferences }, error: null }),
+          in(inColumn, values) {
+            calls.db.push(['in', inColumn, values]);
+            query.filteredRecords = records.filter((record) => (
+              values.includes(record.collection) && (!query.excludeDeleted || record.is_deleted !== true)
+            ));
+            return query;
+          },
+          order(orderColumn) {
+            calls.db.push(['order', orderColumn]);
+            return query;
+          },
+          limit: async (limit) => {
+            calls.db.push(['limit', limit]);
+            return { data: (query.filteredRecords || []).slice(0, limit), error: null };
           },
         };
+        return query;
       },
     };
   };
@@ -148,6 +144,7 @@ test('AI request loads only this user’s approved collections and never puts pr
 
   const ownerFilters = harness.calls.db.filter((entry) => entry[0] === 'eq' && entry[1] === 'user_id');
   assert.deepEqual(ownerFilters, [['eq', 'user_id', userId]]);
+  assert.ok(harness.calls.db.some((entry) => entry[0] === 'eq' && entry[1] === 'is_deleted' && entry[2] === false));
   const collectionFilter = harness.calls.db.find((entry) => entry[0] === 'in');
   assert.deepEqual(collectionFilter, ['in', 'collection', ['tasks', 'events', 'goals']]);
 
@@ -161,6 +158,29 @@ test('AI request loads only this user’s approved collections and never puts pr
     permittedPlannerRecords: [{ collection: 'tasks', payload: { text: 'Study' }, position: 0 }],
   });
   assert.equal(JSON.stringify({ reply: 'A helpful plan.' }).includes('server-only-secret'), false);
+});
+
+test('AI context excludes tombstoned planner records', async () => {
+  const harness = createHarness({
+    records: [
+      { collection: 'journal', payload: { title: 'Current note' }, position: 0 },
+      { collection: 'journal', payload: { title: 'Deleted note' }, position: 1, is_deleted: true },
+    ],
+    preferences: { aiCompanionConsent: { journal: true } },
+  });
+  const response = await harness.handler(harness.request({
+    message: 'Summarize my journal.',
+    dataScopes: ['journal'],
+    confirmProviderProcessing: true,
+  }));
+  assert.equal(response.status, 200);
+  const providerBody = JSON.parse(harness.calls.provider[0][1].body);
+  const sent = JSON.parse(providerBody.messages[1].content);
+  assert.deepEqual(sent.permittedPlannerRecords, [{
+    collection: 'journal',
+    payload: { title: 'Current note' },
+    position: 0,
+  }]);
 });
 
 test('AI endpoint does not call an unconfigured provider and constrains payload sizes', async () => {
